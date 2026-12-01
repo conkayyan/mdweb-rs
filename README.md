@@ -683,6 +683,8 @@ From the repository root, preview Prism with the command below. `--template` ove
 cargo run -- run site --template site/template/prism
 ```
 
+The Prism menu groups pages, posts, and configured navigation. Use the chevron beside a parent link to expand its children. Groups stack vertically on phones.
+
 Prism uses the current language’s site name and description for the hero.
 The button jumps to the first available section. Top-level page entries supply
 the illustrated cards, `content/_index.md` (or its translation) supplies the

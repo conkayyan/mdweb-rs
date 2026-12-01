@@ -635,6 +635,8 @@ HTML 模板和 `static/` 下的资源均从命令行指定的目录加载。
 cargo run -- run site --template site/template/prism
 ```
 
+Prism 菜单按页面、文章与自定义导航分组。点击父级链接可进入该页面，点击旁边的箭头可展开子项。手机上各组纵向排列。
+
 首屏展示当前语言的站点名称与描述，按钮跳转到下方第一个有内容的区块。
 图文卡片取自一级页面栏目，介绍区展示 `content/_index.md` 或其译文，最新内容
 取自已发布的文章。翻页后仅展示文章列表。替换 `template/prism/static/workbench.svg`
