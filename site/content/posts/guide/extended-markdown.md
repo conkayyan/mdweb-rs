@@ -109,7 +109,7 @@ Anything mdweb doesn't recognise natively (Mermaid `sequenceDiagram`,
 back gracefully to a code block — you can keep iterating on a diagram
 without breaking the page.
 
-Wide diagrams scroll within the article on small screens. Pie charts put small percentages in the legend, and long task and category names wrap. Both Mermaid `graph LR` and undirected DOT (`graph { A -- B }` or `strict graph`) are recognized.
+Wide diagrams scroll within the article on small screens. Flowchart branches follow smooth curves into their arrowheads. Gantt charts wrap task names in the left column and show durations on the bars. Date ticks follow the actual schedule. Small pie slices show their percentages in the legend. Both Mermaid `graph LR` and undirected DOT (`graph { A -- B }` or `strict graph`) are recognized.
 
 When showing fenced syntax as source, use a longer outer fence. A closing fence may have trailing whitespace only.
 

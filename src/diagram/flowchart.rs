@@ -967,7 +967,7 @@ impl Diagram {
             // higher lateral ratio costs nothing for sparse graphs but
             // opens up tight hubs. Ceiling guards against a pathological
             // wide fan exploding the diagram.
-            let needed = (lateral * 0.5).clamp(base_gap, 260.0);
+            let needed = (18.0 + lateral * 0.75).clamp(base_gap, 260.0);
             let boundary = a.min(b);
             if needed > gap[boundary] {
                 gap[boundary] = needed;
@@ -1084,7 +1084,7 @@ impl Diagram {
                 // centre, the closer to the side vertex we land.
                 let mid = (count - 1) as f64 / 2.0;
                 let r = rank as f64;
-                let frac = ((r - mid).abs() / mid).clamp(0.0, 1.0);
+                let frac = 0.55 * ((r - mid).abs() / mid).clamp(0.0, 1.0);
                 // Halfway along the diagonal edge from the apex
                 // (top/bottom vertex) to the corresponding side
                 // vertex keeps the anchor on the diamond silhouette
@@ -1190,30 +1190,24 @@ impl Diagram {
         format!("M {px:.1} {py:.1} L {p1x:.1} {p1y:.1} L {p2x:.1} {p2y:.1} Z")
     }
 
-    /// One cubic-bezier segment between two points. Used directly when
-    /// an edge has a single span, or chained together with multiple
-    /// `C` commands when an edge needs via-points to dodge obstacles.
-    ///
-    /// The two control points ride along *different* tangents so the
-    /// curve has visible bend at both ends instead of degenerating
-    /// into a straight line:
-    ///
-    /// - `start_tan` (a unit vector) controls the tangent at the
-    ///   source. For the first segment of an edge this is the side
-    ///   normal — e.g. C's left vertex exits going LEFT, even though
-    ///   the line itself heads down-LEFT toward D.
-    /// - The end tangent is always aligned with the line direction
-    ///   (`ex-sx, ey-sy`) so the arrowhead sits flush with the final
-    ///   tangent. This is the missing piece the previous S-curve
-    ///   version got wrong: it forced vertical tangents for TD, so
-    ///   the curve arrived at D's top going straight DOWN while the
-    ///   arrow (computed from the line angle) pointed down-LEFT.
-    ///
-    /// When the start tangent matches the line direction (e.g.
-    /// straight vertical edges where source side 2 = bottom and the
-    /// line goes straight down), both control points lie on the
-    /// start→end line and the bezier collapses to a straight line —
-    /// which is what you want for a vertical edge anyway.
+    /// Bound both handles by the available layer gap so a wide fan cannot
+    /// overshoot the next layer. Routing samples use the same geometry.
+    fn handle_length(dir: Dir, dx: f64, dy: f64) -> f64 {
+        let along = match dir {
+            Dir::Td => dy,
+            Dir::Bt => -dy,
+            Dir::Lr => dx,
+            Dir::Rl => -dx,
+        };
+        let handle = dx.hypot(dy) * 0.45;
+        if along > 0.0 {
+            handle.min(along * 0.48)
+        } else {
+            handle
+        }
+    }
+
+    /// A cubic segment with prescribed endpoint tangents.
     fn bezier_segment(
         &self,
         dir: Dir,
@@ -1271,26 +1265,7 @@ impl Diagram {
                 return format!("L {ex:.1} {ey:.1}");
             }
         }
-        // Offset is 40% of the segment length so the curve has a
-        // visible bow without overshooting into adjacent nodes.
-        // Cap it by the along-flow distance between the endpoints:
-        // a long fan edge (B→hub) can reach `off ≈ len*0.4 ≈ 170px`
-        // while the two layers are only ~160px apart, which places
-        // c2 *above* the source level and carves the curve into an
-        // S-bend. All fan edges then collapse toward the same
-        // mid-path region and touch. Keeping the handles inside the
-        // layer band (`along*0.75`) yields a monotone bow instead.
-        let along = match dir {
-            Dir::Td => ey - sy,
-            Dir::Bt => sy - ey,
-            Dir::Lr => ex - sx,
-            Dir::Rl => sx - ex,
-        };
-        let off = if along > 0.0 {
-            (len * 0.4).max(20.0).min(along * 0.4)
-        } else {
-            (len * 0.4).max(20.0)
-        };
+        let off = Self::handle_length(dir, dx, dy);
         let c1x = sx + off * start_tan.0;
         let c1y = sy + off * start_tan.1;
         // End control point: when the caller specifies an end tangent
@@ -1316,7 +1291,16 @@ impl Diagram {
     /// bezier curve sweep straight through that node). The via is
     /// placed perpendicular to the line by enough to clear the
     /// obstacle, picking the side that gives the most clearance.
-    fn edge_waypoints(&self, e: &Edge, sx: f64, sy: f64, ex: f64, ey: f64) -> Vec<(f64, f64)> {
+    fn edge_waypoints(
+        &self,
+        e: &Edge,
+        start: (f64, f64),
+        end: (f64, f64),
+        start_tan: (f64, f64),
+        end_tan: (f64, f64),
+    ) -> Vec<(f64, f64)> {
+        let (sx, sy) = start;
+        let (ex, ey) = end;
         let mut waypoints = vec![(sx, sy)];
         // Sample the bezier curve at multiple `t` values rather than
         // checking only the midpoint — an edge whose straight line
@@ -1328,52 +1312,11 @@ impl Diagram {
         // obstacle encountered; this catches the common cases
         // without paying for a full polyline intersection test.
         const N_SAMPLES: usize = 11;
+        let off = Self::handle_length(self.dir, ex - sx, ey - sy);
+        let (c1x, c1y) = (sx + off * start_tan.0, sy + off * start_tan.1);
+        let (c2x, c2y) = (ex - off * end_tan.0, ey - off * end_tan.1);
         let sample_t = |t: f64| -> (f64, f64) {
             let u = 1.0 - t;
-            // Control points are needed to evaluate the actual curve,
-            // not the straight segment. We reconstruct the same
-            // tangents edge_svg uses so the sample follows the path
-            // that will actually be drawn.
-            let from = &self.nodes[e.from];
-            let to = &self.nodes[e.to];
-            let (x1, y1) = self.pos_of(from);
-            let (_x2, _y2) = self.pos_of(to);
-            let from_cx = x1 + from.w / 2.0;
-            let from_cy = y1 + from.h / 2.0;
-            let s_dx = sx - from_cx;
-            let s_dy = sy - from_cy;
-            let s_dist = (s_dx * s_dx + s_dy * s_dy).sqrt().max(1e-9);
-            let out_tan = (s_dx / s_dist, s_dy / s_dist);
-            let ldx = ex - sx;
-            let ldy = ey - sy;
-            let llen = (ldx * ldx + ldy * ldy).sqrt().max(1e-9);
-            let line_tan = (ldx / llen, ldy / llen);
-            let line_weight = if from.shape == 3 { 0.65 } else { 0.0 };
-            let mx = out_tan.0 * (1.0 - line_weight) + line_tan.0 * line_weight;
-            let my = out_tan.1 * (1.0 - line_weight) + line_tan.1 * line_weight;
-            let mm = (mx * mx + my * my).sqrt().max(1e-9);
-            let s_tan = (mx / mm, my / mm);
-            let len = ((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy)).sqrt();
-            // Same control-offset cap as `bezier_segment` so the sample
-            // follows the curve that is actually drawn — otherwise a
-            // long diagonal fan edge would be tested for bowing with an
-            // uncapped `off` while the renderer's capped handles keep
-            // the curve tight, over-reporting obstacles.
-            let along = match self.dir {
-                Dir::Td => ey - sy,
-                Dir::Bt => sy - ey,
-                Dir::Lr => ex - sx,
-                Dir::Rl => sx - ex,
-            };
-            let off = if along > 0.0 {
-                (len * 0.4).max(20.0).min(along * 0.4)
-            } else {
-                (len * 0.4).max(20.0)
-            };
-            let c1x = sx + off * s_tan.0;
-            let c1y = sy + off * s_tan.1;
-            let c2x = ex - off * (ldx / llen);
-            let c2y = ey - off * (ldy / llen);
             let bx =
                 u * u * u * sx + 3.0 * u * u * t * c1x + 3.0 * u * t * t * c2x + t * t * t * ex;
             let by =
@@ -1645,8 +1588,6 @@ impl Diagram {
     fn edge_svg(&self, e: &Edge, edge_idx: usize, bounds: &[Option<Bounds>]) -> EdgeParts {
         let from = &self.nodes[e.from];
         let to = &self.nodes[e.to];
-        let (x1, y1) = self.pos_of(from);
-        let (_x2, _y2) = self.pos_of(to);
         // Anchor to the boundary side facing the other node so edges
         // never dive through a node's interior (rect uses side midpoint;
         // diamond uses the matching vertex). When several edges share
@@ -1679,94 +1620,26 @@ impl Diagram {
         // via-point so the bezier routes around it instead of slicing
         // straight through. Multi-segment paths are stitched with `C`
         // commands after the initial `M` so the curve stays smooth.
-        let mut waypoints = self.edge_waypoints(e, sx, sy, ex, ey);
-        // The first segment's start tangent is a blend of the
-        // outward direction from the source (centre → anchor) and
-        // the line direction (anchor → target). For rect anchors
-        // the outward direction already points along the side
-        // normal, so the full weight works. For diamond anchors
-        // the outward direction can be almost pure horizontal or
-        // vertical (e.g. E→G leaves E's right vertex going RIGHT,
-        // but the target sits down-right), which used to push the
-        // first control point out to x=321 — the curve would sweep
-        // far sideways before bending back toward G, crossing
-        // through F. Blending 35 % toward the line direction keeps
-        // a clean exit out of the vertex while still bending the
-        // curve toward the target instead of perpendicular to it.
-        let from_cx = x1 + from.w / 2.0;
-        let from_cy = y1 + from.h / 2.0;
-        let s_dx = sx - from_cx;
-        let s_dy = sy - from_cy;
-        let s_dist = (s_dx * s_dx + s_dy * s_dy).sqrt().max(1e-9);
-        let out_tan = (s_dx / s_dist, s_dy / s_dist);
-        let ldx = ex - sx;
-        let ldy = ey - sy;
-        let llen = (ldx * ldx + ldy * ldy).sqrt().max(1e-9);
-        let line_tan = (ldx / llen, ldy / llen);
-        // Weight: how strongly the start tangent follows the line
-        // direction versus the outward (side-normal / vertex) direction.
-        // Higher weight yields a smoother diagonal curve with less
-        // overshoot past the source, at the cost of a less pronounced
-        // "exit-from-side" feel. Diamond weight 0.65 keeps the curve
-        // visibly anchored to the vertex (no straight degenerate
-        // bezier); rect weight 0.5 turns D→G from a visible L-bend
-        // (pure-down then sharp right) into a clean diagonal without
-        // going so far that the collinear shortcut collapses it to `L`.
-        // The collinear threshold at 0.95 in bezier_segment would
-        // fire for line_weight ≥ ~0.8 on diamonds (their out_tan is
-        // nearly perpendicular to line_tan, so a 0.85 blend lands
-        // within 1° of the line direction and the dot product
-        // exceeds the threshold).
-        let line_weight = if from.shape == 3 { 0.65 } else { 0.5 };
-        let s_tan = {
-            let mx = out_tan.0 * (1.0 - line_weight) + line_tan.0 * line_weight;
-            let my = out_tan.1 * (1.0 - line_weight) + line_tan.1 * line_weight;
-            let m = (mx * mx + my * my).sqrt().max(1e-9);
-            (mx / m, my / m)
-        };
-        // End-tangent of the curve: the inward normal of the SIDE
-        // the edge enters — not the offset anchor. Parallel edges
-        // fan out along a side (e.g. 纯静态页面 has three incoming
-        // edges along its top), so the anchor point no longer sits
-        // at the side midpoint; computing the normal from the
-        // offset point gives a diagonal direction that swings the
-        // curve to the side. The side normal is a fixed axis-aligned
-        // vector (top=down, right=left, bottom=up, left=right), and
-        // that's what we want the curve's final heading to be: a
-        // clean horizontal or vertical arrival instead of a skew.
-        let end_tan = match e_side {
-            0 => (0.0, 1.0),  // top:    going down
-            1 => (-1.0, 0.0), // right:  going left
-            2 => (0.0, -1.0), // bottom: going up
-            3 => (1.0, 0.0),  // left:   going right
-            _ => (0.0, 1.0),
-        };
-        // Every arrow gets a straight aligned entry: the final stroke into a
-        // node must run along the side normal for at least the arrowhead
-        // plus margin, or the line's tail is still sweeping diagonally
-        // as it slides under the arrowhead and visibly forks off it. A
-        // plain single bezier cannot guarantee this — its far start
-        // control keeps pulling the curve sideways within arrowhead
-        // range even when `off` is large (the fan's children still
-        // forked up to 12.6°). So, for EVERY edge whose final leg is not
-        // already a straight perpendicular run (`aligned`), splice a
-        // waypoint on the side normal: the last leg becomes a dedicated
-        // straight run of ENTRY_RUN px into the node, and the arrow
-        // sits at the end of a flat vertical/horizontal stroke.
-        // Already-aligned legs (a vertical `L` straight down to the
-        // arrow) pass through untouched. `entry_run` is used in the
-        // multi-segment builder below to keep the spliced run perfectly
-        // straight and hand it off with C¹ continuity.
-        const ENTRY_RUN: f64 = 14.0;
-        let (tnx, tny) = end_tan;
-        let wp_len = waypoints.len();
-        let (plx, ply) = waypoints[wp_len - 2];
-        let (lex, ley) = (ex - plx, ey - ply);
-        let leg_len = (lex * lex + ley * ley).sqrt().max(1e-9);
-        let aligned = (lex * tnx + ley * tny) / leg_len;
-        let entry_run = if aligned < 0.995 {
-            waypoints.insert(wp_len - 1, (ex - ENTRY_RUN * tnx, ey - ENTRY_RUN * tny));
-            true
+        let normals = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)];
+        let s_tan = normals[s_side];
+        let end_tan = (-normals[e_side].0, -normals[e_side].1);
+        let mut waypoints = self.edge_waypoints(e, (sx, sy), (ex, ey), s_tan, end_tan);
+        // Unobstructed edges can ease directly into the arrow along its normal.
+        // Reserve a straight approach only when the route already has a detour.
+        let entry_run = if waypoints.len() > 2 {
+            let last = waypoints.len() - 1;
+            let (px, py) = waypoints[last - 1];
+            let dx = ex - px;
+            let dy = ey - py;
+            let length = dx.hypot(dy);
+            let aligned = dx * end_tan.0 + dy * end_tan.1;
+            if aligned < 0.995 * length {
+                let run = (length * 0.25).min(14.0);
+                waypoints.insert(last, (ex - run * end_tan.0, ey - run * end_tan.1));
+                true
+            } else {
+                false
+            }
         } else {
             false
         };
@@ -1848,7 +1721,7 @@ impl Diagram {
         };
         let line = format!(
             "<path d=\"{d}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"1.6\" \
-             stroke-dasharray=\"{dash}\"/>"
+             stroke-dasharray=\"{dash}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
         );
         // Arrowhead is emitted separately (see `to_svg`) so it sits
         // on top of the target node's stroke band. With the node drawn

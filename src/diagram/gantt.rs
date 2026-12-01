@@ -16,7 +16,7 @@
 //! task with no explicit start date gets placed right after its
 //! predecessor, and a right-angle dependency arrow is drawn between the
 //! two bars. Each section is tinted with its own colour and bars carry
-//! their label ("name (Nd)") when they are wide enough to hold it.
+//! their duration when they are wide enough to hold it.
 //!
 //! Returns `None` when no tasks are found.
 
@@ -134,7 +134,12 @@ pub fn render(src: &str) -> Option<String> {
         .map(|sec| {
             sec.tasks
                 .iter()
-                .map(|task| wrap_lines(&task.label, 22))
+                .map(|task| {
+                    // Use a narrower column for full-width glyphs than for Latin text.
+                    let glyphs = task.label.chars().count().max(1) as f64;
+                    let average = approx_text_width(&task.label) / glyphs;
+                    wrap_lines(&task.label, (108.0 / average).max(1.0) as usize)
+                })
                 .collect()
         })
         .collect();
@@ -142,13 +147,13 @@ pub fn render(src: &str) -> Option<String> {
         .iter()
         .flatten()
         .flatten()
-        .map(|line| approx_text_width(line) * 1.2 + 24.0)
+        .map(|line| approx_text_width(line) * 1.1 + 22.0)
         .fold(80.0, f64::max);
-    let pad_right = 56.0_f64;
-    let date_band = 22.0_f64; // height of the top date-header row
+    let pad_right = 22.0_f64;
+    let date_band = 32.0_f64; // height of the top date-header row
     let grid_top = if title.is_empty() { 20.0 } else { 40.0 };
     let axis_label_y = grid_top + 16.0;
-    let row_h = 34.0_f64;
+    let row_h = 46.0_f64;
     let label_line_h = 20.0;
     let bar_h = 20.0_f64;
     let section_gap = 22.0_f64;
@@ -171,17 +176,10 @@ pub fn render(src: &str) -> Option<String> {
     if min_date == i64::MAX {
         return None;
     }
-    let span_days = (max_date - min_date).max(7);
-    // Tick density adapts to the schedule length so the date labels
-    // remain readable: daily for short spans, then weekly, then monthly.
-    let (days_per_px, date_stride) = if span_days <= 31 {
-        (60.0_f64, 1_i64)
-    } else if span_days <= 200 {
-        (20.0, 7)
-    } else {
-        (10.0, 30)
-    };
-    let chart_w = span_days as f64 * days_per_px;
+    let span_days = (max_date - min_date).max(1);
+    let chart_w = (span_days as f64 * 42.0).clamp(168.0, 540.0);
+    let px_per_day = chart_w / span_days as f64;
+    let date_stride = (64.0 / px_per_day).ceil().max(1.0) as i64;
 
     // Row layout: a date band, then per section a header line and one
     // bar row per task, with air around each section (including a
@@ -244,26 +242,25 @@ pub fn render(src: &str) -> Option<String> {
     }
 
     // Vertical grid across the chart, with the date axis along the top.
-    for day in 0..=span_days {
-        let tx = pad_x + day as f64 * days_per_px;
-        let major = day % date_stride == 0;
+    for day in (0..=span_days).step_by(date_stride as usize) {
+        let tx = pad_x + day as f64 * px_per_day;
+        let date = format_short_date(min_date + day);
+        // Show the year on the first tick and at year changes.
+        let previous = format_short_date(min_date + (day - date_stride).max(0));
+        let short = if day == 0 || date.get(..4) != previous.get(..4) {
+            date.as_str()
+        } else {
+            date.split_once('-').map_or(date.as_str(), |(_, rest)| rest)
+        };
+        let anchor = if short.len() > 5 && tx + 30.0 > w {
+            "end"
+        } else {
+            "middle"
+        };
         out.push_str(&format!(
-            "<line x1=\"{tx:.0}\" y1=\"{grid_top:.0}\" x2=\"{tx:.0}\" y2=\"{chart_bottom:.0}\" \
-             stroke=\"{}\" stroke-width=\"1\"{}/>",
-            if major { "#d0d7de" } else { "#eef1f4" },
-            if major {
-                ""
-            } else {
-                " stroke-dasharray=\"3 3\""
-            },
+            r##"<line x1="{tx:.1}" y1="{:.1}" x2="{tx:.1}" y2="{chart_bottom:.1}" stroke="#e2e8f0"/><text x="{tx:.1}" y="{axis_label_y:.1}" font-size="10" text-anchor="{anchor}" font-family="{FONT_FAMILY}" fill="#57606a">{short}</text>"##,
+            grid_top + date_band
         ));
-        if major {
-            out.push_str(&format!(
-                "<text x=\"{tx:.0}\" y=\"{axis_label_y:.0}\" font-size=\"10\" \
-                 text-anchor=\"middle\" font-family=\"{FONT_FAMILY}\" fill=\"#57606a\">{}</text>",
-                format_short_date(min_date + day)
-            ));
-        }
     }
 
     // Tasks: one bar row per task, keyed by section colour.
@@ -279,6 +276,9 @@ pub fn render(src: &str) -> Option<String> {
     for (si, sec) in sections.iter().enumerate() {
         if !sec.name.is_empty() {
             out.push_str(&format!(
+                r##"<rect x="0" y="{row_y:.0}" width="{w:.0}" height="22" rx="3" fill="#f1f5f9"/>"##
+            ));
+            out.push_str(&format!(
                 "<text x=\"8\" y=\"{:.0}\" font-size=\"14\" font-weight=\"600\" \
                  font-family=\"{FONT_FAMILY}\" fill=\"#6e7781\">{}</text>",
                 row_y + 16.0,
@@ -289,9 +289,9 @@ pub fn render(src: &str) -> Option<String> {
         for (ti, t) in sec.tasks.iter().enumerate() {
             let lines = &task_lines[si][ti];
             let extra = (lines.len() - 1) as f64 * label_line_h;
-            let bar_top = row_y + 7.0 + extra / 2.0;
+            let bar_top = row_y + (row_h + extra - bar_h) / 2.0;
             for (i, line) in lines.iter().enumerate() {
-                let label_baseline = row_y + 20.0 + i as f64 * label_line_h;
+                let label_baseline = row_y + row_h / 2.0 + 4.0 + i as f64 * label_line_h;
                 // Left column label.
                 out.push_str(&format!(
                     "<text x=\"8\" y=\"{label_baseline:.0}\" font-size=\"13\" \
@@ -300,14 +300,14 @@ pub fn render(src: &str) -> Option<String> {
                 ));
             }
             if let Some(start) = t.start_date {
-                let x1 = pad_x + (start - min_date) as f64 * days_per_px;
-                let x2 = pad_x + (start - min_date + t.duration_days) as f64 * days_per_px;
+                let x1 = pad_x + (start - min_date) as f64 * px_per_day;
+                let x2 = pad_x + (start - min_date + t.duration_days) as f64 * px_per_day;
                 let color = if t.critical {
                     "#8250df"
                 } else {
                     palette_color(si)
                 };
-                let bar_w = (x2 - x1).max(6.0);
+                let bar_w = (x2 - x1).max(1.0);
                 out.push_str(&format!(
                     "<rect x=\"{x1:.1}\" y=\"{bar_top:.1}\" width=\"{bar_w:.1}\" \
                      height=\"{bar_h:.1}\" rx=\"4\" fill=\"{color}\" \
@@ -320,8 +320,8 @@ pub fn render(src: &str) -> Option<String> {
                          height=\"{bar_h:.1}\" rx=\"4\" fill=\"#ffffff\" fill-opacity=\"0.35\"/>"
                     ));
                 }
-                // In-bar "name (Nd)" when it fits.
-                let inner = format!("{} ({}d)", t.label, t.duration_days);
+                // The task name is in the left column; only its duration goes on the bar.
+                let inner = format!("{}d", t.duration_days);
                 if approx_text_width(&inner) * 1.2 <= bar_w - 14.0 {
                     let text_color = if t.critical { "#fff" } else { "#24292f" };
                     out.push_str(&format!(
@@ -590,6 +590,26 @@ mod tests {
     use super::{days_from_epoch, format_short_date, parse_date, parse_duration, render};
 
     #[test]
+    fn compact_schedule_wraps_chinese_names_and_ends_at_the_last_task() {
+        let out = render("gantt\nsection 发布安排\n核对文档中所有绘图示例及其对应的中英文说明 :review, 2026-05-04, 3d\n发布 :after review, 1d").unwrap();
+        let width: usize = out
+            .split_once("width=\"")
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(width <= 328);
+        assert!(out.contains(">2026-05-04</text>") && out.contains(">05-08</text>"));
+        assert!(
+            !out.contains("05-11")
+                && !out.contains(">核对文档中所有绘图示例及其对应的中英文说明</text>")
+        );
+    }
+
+    #[test]
     fn renders_simple_gantt() {
         let src = "gantt\n  title A timeline\n  dateFormat YYYY-MM-DD\n  section A\n  T1 :a1, 2024-01-01, 7d\n  T2 :a2, 2024-01-08, 5d\n";
         let out = render(src).expect("render");
@@ -652,7 +672,7 @@ mod tests {
             "dependency arrow must reference the prefixed marker"
         );
         // The bar is wide enough to carry the in-bar label.
-        assert!(out.contains("Prototype (5d)"));
+        assert!(out.contains(">5d</text>"));
     }
 
     #[test]
