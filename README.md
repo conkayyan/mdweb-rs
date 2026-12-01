@@ -248,6 +248,7 @@ my-blog/
 │       │   └── hello-world.md
 │       └── theme/         # theming and template language posts
 └── template/              # site-local template theme (see Themes)
+    ├── prism/             # optional product landing theme
     └── default/           # the active theme (theme = "default" in site.toml)
         ├── base.html
         ├── index.html
@@ -670,8 +671,19 @@ original slug path (`/pages/about/`) keeps working for backward compatibility.
 
 A theme is a directory of templates under `template/<name>/`. Set `theme = "<name>"`
 in `site.toml` (or leave it unset / empty to use the built-in `default`).
-`mdweb new` writes `template/default/` so you can edit the active theme in place
-or duplicate it under a new name to switch.
+
+`mdweb create` includes both themes. To use the **Prism** product landing page,
+set the top-level `theme = "prism"` in `site.toml`. For an existing site,
+copy `site/template/prism/` from this repository into its `template/` directory first.
+
+Prism uses the current language’s site name and description for the hero.
+The button jumps to the first available section. Top-level page entries supply
+the illustrated cards, `content/_index.md` (or its translation) supplies the
+introduction, and published posts supply the latest articles. Later pages show
+only the article list. Replace `template/prism/static/workbench.svg` to change
+the hero illustration. The cards use `layers.svg` and `flow.svg` beside it.
+For a screenshot in another format, put it there and update the corresponding
+image filename in `template/prism/index.html`.
 
 Resolution order for a slot fragment:
 

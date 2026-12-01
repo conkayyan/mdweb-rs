@@ -232,6 +232,7 @@ my-blog/
 │       │   └── hello-world.md
 │       └── theme/         # 主题与模板语言相关文章
 └── template/              # 站点本地模板主题（见“主题”一节）
+    ├── prism/             # 可选的产品官网主题
     └── default/           # 当前主题（site.toml 中 theme = "default"）
 ├── base.html
     ├── index.html
@@ -621,16 +622,17 @@ aliases = ["about-us", "contact"]
 ## 主题
 
 主题是 `template/<name>/` 下的模板目录。在 `site.toml` 中通过 `theme = "<name>"`
-切换（留空等价于使用内置 `default`）。`mdweb new` 会写出 `template/default/`，
-你可以直接修改，或复制成 `template/<新名>/` 来切换。
+切换，留空使用内置的 `default`。
 
-模板解析顺序：
+`mdweb create` 会写入两套主题。要启用 **Prism 产品官网主题**，在 `site.toml`
+顶层设置 `theme = "prism"`。已有站点可先将仓库里的 `site/template/prism/`
+复制到站点的 `template/` 目录。
 
-1. 文档目录里的 `template/<theme>/layout/<name>.html`（最高优先级）
-2. 内置默认 partial（Themes）
-
-主题即一组模板目录。站点本地 `template/` 目录会覆盖内置默认主题。`mdweb create`
-会复制一份默认主题，方便你随意修改。
+首屏展示当前语言的站点名称与描述，按钮跳转到下方第一个有内容的区块。
+图文卡片取自一级页面栏目，介绍区展示 `content/_index.md` 或其译文，最新内容
+取自已发布的文章。翻页后仅展示文章列表。替换 `template/prism/static/workbench.svg`
+即可更换首屏主图；卡片配图为同目录的 `layers.svg` 和 `flow.svg`。
+使用其他格式的截图时，将图片放在该目录，并在 `template/prism/index.html` 中更新对应的文件名。
 
 插槽 / partial 的解析优先级：
 

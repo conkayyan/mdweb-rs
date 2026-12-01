@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not home.pagination.has_prev %}
+<section class="hero">
+  <div class="pitch">
+    <h1>{{ site_name }}</h1>
+    {% if description %}<p>{{ description }}</p>{% endif %}
+    {% if page_sections %}
+    <a class="cta" href="#sections">{{ t.pages }} <span aria-hidden="true">↓</span></a>
+    {% else %}{% if home.content %}
+    <a class="cta" href="#introduction">{{ t.home }} <span aria-hidden="true">↓</span></a>
+    {% else %}{% if home.articles %}
+    <a class="cta" href="#latest">{{ t.recent_posts }} <span aria-hidden="true">↓</span></a>
+    {% endif %}{% endif %}{% endif %}
+  </div>
+  <img class="workbench" src="{{ static_url }}workbench.svg" width="840" height="540" alt="">
+</section>
+{% if page_sections %}
+<section id="sections">
+  <h2>{{ t.pages }}</h2>
+  <div class="sections-grid">
+    {% for s in page_sections %}
+    <a class="section-card" href="{{ s.url }}">
+      <picture>
+        {% if s_index == 0 %}<img src="{{ static_url }}layers.svg" alt="">
+        {% else %}<img src="{{ static_url }}flow.svg" alt="">{% endif %}
+      </picture>
+      <span>{{ s.title }} <b aria-hidden="true">↗</b></span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if home.content %}<section id="introduction" class="post-content">{{ home.content | safe }}</section>{% endif %}
+{% endif %}
+{% if home.articles %}
+<section id="latest">
+  {% if home.pagination.has_prev %}<h1>{{ t.recent_posts }}</h1>{% else %}<h2>{{ t.recent_posts }}</h2>{% endif %}
+  {% for a in home.articles %}
+  <article class="update">
+    {% if a.date_display %}<time>{{ a.date_display }}</time>{% endif %}
+    <div><h3><a href="{{ a.url }}">{{ a.title }}</a></h3>
+    {% if a.summary %}<p>{{ a.summary }}</p>{% endif %}</div>
+  </article>
+  {% endfor %}
+  {% if home.pagination.show_pagination %}
+  <nav class="pagination" aria-label="{{ t.pages }}">
+    {% if home.pagination.has_prev %}<a rel="prev" href="?page={{ home.pagination.prev_page }}">{{ t.prev_page }}</a>{% endif %}
+    <span>{{ home.pagination.page }} / {{ home.pagination.total_pages }}</span>
+    {% if home.pagination.has_next %}<a rel="next" href="?page={{ home.pagination.next_page }}">{{ t.next_page }}</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock content %}

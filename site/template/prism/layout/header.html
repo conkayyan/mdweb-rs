@@ -1,0 +1,26 @@
+<header class="site-header">
+  <div class="container topbar">
+    <a class="brand" href="{{ home_url }}"><i aria-hidden="true"></i>{{ site_name }}</a>
+    <nav aria-label="{{ t.menu }}">
+      {% for s in page_sections %}<a class="shortcut" href="{{ s.url }}">{{ s.title }}</a>{% endfor %}
+      <details name="navigation" class="menu">
+        <summary>{{ t.menu }}</summary>
+        <div class="panel">
+          <a href="{{ home_url }}">{{ t.home }}</a>
+          {% if categories %}
+          <a href="{{ categories_url }}">{{ t.nav_all_posts }}</a>
+          <ul>{% for c in categories %}{% include "layout/_nav_node.html" %}{% endfor %}</ul>
+          {% endif %}
+          <ul>{% for c in page_sections %}{% include "layout/_nav_node.html" %}{% endfor %}</ul>
+          <ul>{% for c in nav %}{% include "layout/_nav_node.html" %}{% endfor %}</ul>
+          {% for p in root_pages %}<a href="{{ p.url }}">{{ p.title }}</a>{% endfor %}
+          <a href="{{ search_action }}">{{ t.search }}</a>
+        </div>
+      </details>
+      <details name="navigation" class="languages">
+        <summary>{{ current_lang_display_name }}</summary>
+        <div class="panel">{% for l in languages %}<a href="{{ l.url }}" hreflang="{{ l.code }}">{{ l.display_name }}</a>{% endfor %}</div>
+      </details>
+    </nav>
+  </div>
+</header>

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ title }}{% endblock title %}</title>
+  {% if description %}<meta name="description" content="{{ description }}">{% endif %}
+  {% if keywords %}<meta name="keywords" content="{{ keywords }}">{% endif %}
+  <link rel="stylesheet" href="{{ static_url }}style.css">
+  <link rel="alternate" type="application/rss+xml" title="{{ title }}" href="{{ rss_url }}">
+  {% block extra_head %}{% endblock extra_head %}
+  {{ inject | safe }}
+</head>
+<body>
+  {{ header | safe }}
+  <main class="container{% if home %} landing{% else %} reading{% endif %}">
+    {% block content %}{% endblock content %}
+  </main>
+  {{ side | safe }}
+  {{ footer | safe }}
+</body>
+</html>

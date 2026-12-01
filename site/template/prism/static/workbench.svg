@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 540" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#e2eeff"/><stop offset=".5" stop-color="#d6dcff"/><stop offset="1" stop-color="#bdaef4"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" x2="1" y1="0" y2=".7">
+      <stop stop-color="#5268ee"/><stop offset=".48" stop-color="#98d2ff"/><stop offset="1" stop-color="#7169e2"/>
+    </linearGradient>
+    <pattern id="mesh" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#4059ab" opacity=".18"/></pattern>
+    <filter id="shadow" x="-25%" y="-30%" width="150%" height="180%"><feDropShadow dx="0" dy="15" stdDeviation="15" flood-color="#303877" flood-opacity=".22"/></filter>
+    <g id="row"><rect width="200" height="50" rx="8" fill="#f3f6fb"/><rect x="10" y="11" width="28" height="28" rx="7" fill="#dce5ff"/><path d="M17 28l6-10 7 10z" fill="#6f85e9"/><path d="M49 20h77m-77 10h51" stroke="#95a6c0" stroke-width="5" stroke-linecap="round"/></g>
+  </defs>
+  <rect width="840" height="540" rx="24" fill="url(#sky)"/>
+  <rect width="840" height="540" rx="24" fill="url(#mesh)"/>
+  <g transform="translate(52 70) rotate(-3 363 190)" filter="url(#shadow)">
+    <rect width="730" height="384" rx="15" fill="white"/>
+    <path d="M15 0h715v38H0V15A15 15 0 0115 0" fill="#fafbfe"/>
+    <g fill="#c2cbdb"><circle cx="21" cy="19" r="4"/><circle cx="35" cy="19" r="4"/><circle cx="49" cy="19" r="4"/></g>
+    <rect x="268" y="12" width="195" height="13" rx="6" fill="#e6ebf3"/>
+    <path d="M0 38h116v346H15a15 15 0 01-15-15z" fill="#162746"/>
+    <path d="M18 86l15-28 17 28z" fill="#a9cbff"/><path d="M33 58l17 28H35z" fill="#637ef9"/>
+    <rect x="9" y="111" width="98" height="28" rx="6" fill="#344c74"/>
+    <path d="M21 125h56m-56 33h63m-63 33h42m-42 33h59" stroke="#adbed9" stroke-width="5" stroke-linecap="round"/>
+    <rect x="139" y="68" width="127" height="12" rx="5" fill="#324766"/>
+    <rect x="139" y="91" width="77" height="5" rx="2" fill="#abb9cb"/>
+    <g transform="translate(139 119)"><use href="#row"/><use href="#row" y="62"/><use href="#row" y="124"/><use href="#row" y="186"/></g>
+    <path d="M361 38v346" stroke="#e0e6ef"/>
+    <rect x="383" y="64" width="323" height="197" rx="10" fill="#e9ebff"/>
+    <g transform="translate(404 94)" fill="url(#ribbon)" stroke="#e5f0ff" stroke-width="1.5">
+      <path id="wave" d="M0 98C55 91 69 12 127 12s78 95 155 31v24c-80 63-102-29-155-29S58 116 0 122z"/>
+      <use href="#wave" transform="translate(0 -13)"/><use href="#wave" transform="translate(0 -26)"/>
+    </g>
+    <rect x="383" y="279" width="152" height="10" rx="4" fill="#3c4f70"/>
+    <path d="M386 311h264m-264 15h214" stroke="#c7d1e0" stroke-width="6" stroke-linecap="round"/>
+    <rect x="383" y="347" width="71" height="20" rx="10" fill="#345ce6"/>
+  </g>
+</svg>

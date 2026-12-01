@@ -1,0 +1,6 @@
+{% if show_friend_links and friend_links %}
+<nav class="container friends" aria-label="{{ t.friend_links }}">
+  <strong>{{ t.friend_links }}</strong>
+  {% for l in friend_links %}<a href="{{ l.url }}" target="_blank" rel="noopener">{{ l.name }}</a>{% endfor %}
+</nav>
+{% endif %}
