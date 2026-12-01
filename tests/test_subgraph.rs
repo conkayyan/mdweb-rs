@@ -291,7 +291,7 @@ fn no_visual_overlap_in_complex_subgraph() {
         .into_iter()
         .find(|(_, _, body)| body == "SVG")
         .expect("SVG edge label must be present");
-    let (svg_lx, svg_ly, _) = svg_label;
+    let (svg_lx, _, _) = svg_label;
     // Parse the actual white-background label rect (rx=3) sitting
     // just before the SVG text — gives the true half-width instead
     // of a guessed estimate.
