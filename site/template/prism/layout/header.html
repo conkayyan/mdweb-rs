@@ -5,35 +5,29 @@
       {% for s in page_sections %}<a class="shortcut" href="{{ s.url }}">{{ s.title }}</a>{% endfor %}
       <details name="navigation" class="menu">
         <summary>{{ t.menu }}</summary>
-        <div class="panel menu-panel">
-          <div class="menu-tools">
-            <a href="{{ home_url }}"{% if home_active %} aria-current="page"{% endif %}>{{ t.home }}</a>
-            <a href="{{ search_action }}">{{ t.search }}</a>
-          </div>
-          <div class="menu-groups">
-            {% if page_sections or root_pages %}
-            <section>
-              <h2>{{ t.pages }}</h2>
+        <ul class="panel menu-panel">
+          <li class="menu-node"><a href="{{ home_url }}"{% if home_active %} aria-current="page"{% endif %}>{{ t.home }}</a></li>
+          {% if page_sections or root_pages %}
+          <li class="menu-node">
+            <details><summary>{{ t.pages }}</summary>
               <ul>
                 {% for c in page_sections %}{% include "layout/_menu_node.html" %}{% endfor %}
                 {% for c in root_pages %}{% include "layout/_menu_node.html" %}{% endfor %}
               </ul>
-            </section>
-            {% endif %}
-            {% if categories %}
-            <section>
-              <h2><a href="{{ categories_url }}">{{ t.nav_all_posts }}</a></h2>
+            </details>
+          </li>
+          {% endif %}
+          {% if categories %}
+          <li class="menu-node">
+            <a href="{{ categories_url }}">{{ t.nav_all_posts }}</a>
+            <details class="linked-branch"><summary aria-label="{{ t.categories }}"></summary>
               <ul>{% for c in categories %}{% include "layout/_menu_node.html" %}{% endfor %}</ul>
-            </section>
-            {% endif %}
-            {% for n in nav %}
-            <section>
-              <h2>{% if n.url %}<a href="{{ n.url }}"{% if n.external %} target="_blank" rel="noopener"{% endif %}{% if n.active %} aria-current="page"{% endif %}>{{ n.title }}</a>{% else %}{{ n.title }}{% endif %}</h2>
-              {% if n.children %}<ul>{% for c in n.children %}{% include "layout/_menu_node.html" %}{% endfor %}</ul>{% endif %}
-            </section>
-            {% endfor %}
-          </div>
-        </div>
+            </details>
+          </li>
+          {% endif %}
+          {% for c in nav %}{% include "layout/_menu_node.html" %}{% endfor %}
+          <li class="menu-node"><a href="{{ search_action }}">{{ t.search }}</a></li>
+        </ul>
       </details>
       <details name="navigation" class="languages">
         <summary>{{ current_lang_display_name }}</summary>

@@ -1,7 +1,7 @@
 <li class="menu-node">
   {% if c.url %}<a href="{{ c.url }}"{% if c.external %} target="_blank" rel="noopener"{% endif %}{% if c.active %} aria-current="page"{% endif %}>{{ c.title }}</a>{% endif %}
   {% if c.children %}
-  <details{% if c.url %} class="linked-branch"{% endif %}{% if c.descendant_active %} open{% endif %}>
+  <details{% if c.url %} class="linked-branch"{% endif %}>
     <summary{% if c.url %} aria-label="{{ c.title }} · {{ t.subpages }}"{% endif %}>{% if not c.url %}{{ c.title }}{% endif %}</summary>
     <ul>{% for c in c.children %}{% include "layout/_menu_node.html" %}{% endfor %}</ul>
   </details>

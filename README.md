@@ -683,7 +683,7 @@ From the repository root, preview Prism with the command below. `--template` ove
 cargo run -- run site --template site/template/prism
 ```
 
-The Prism menu groups pages, posts, and configured navigation. Use the chevron beside a parent link to expand its children. Groups stack vertically on phones.
+Hover over Menu on desktop, then follow a parent item to open its submenu. On touchscreens, tap the arrows; parent links still open their pages. Restart the preview server after editing HTML templates so the running site loads the new markup.
 
 Prism uses the current language’s site name and description for the hero.
 The button jumps to the first available section. Top-level page entries supply
