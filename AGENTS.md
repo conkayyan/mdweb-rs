@@ -1,5 +1,10 @@
 # Repository guidelines
 
+## Development scope
+
+- If a requirement is unclear or has multiple plausible interpretations during planning or development, ask the user to clarify it. Wait for the user's confirmation before continuing any work that depends on the answer.
+- If development calls for a change outside the current plan, explain the proposed change and why it is needed. Wait for the user's explicit confirmation before making that change.
+
 ## Language and documentation
 
 - Use English as the primary language for development, including code comments, documentation, and commit messages.
