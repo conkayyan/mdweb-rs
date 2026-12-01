@@ -27,6 +27,10 @@ use std::collections::HashMap;
 /// Render a full markdown document to HTML. Paragraphs are wrapped in
 /// `<p>…</p>`, which is what the template layout expects.
 pub fn render(source: &str) -> String {
+    render_with_links(source, &|_| None)
+}
+
+pub(crate) fn render_with_links(source: &str, resolve: &dyn Fn(&str) -> Option<String>) -> String {
     // Tabs are expanded to 4-column grid positions (CommonMark behaviour).
     // Trailing whitespace is deliberately kept: two spaces at the end of a
     // line mean a hard line break.
@@ -38,8 +42,13 @@ pub fn render(source: &str) -> String {
     let mut parser = BlockParser::new(&lines);
     let blocks = parser.parse_blocks();
     let ftns = parser.footnote_numbers();
-    let mut html = blocks_to_html(&blocks, &parser.refs, &ftns);
-    html.push_str(&parser.footnote_section());
+    let inline = InlineContext {
+        refs: &parser.refs,
+        footnotes: &ftns,
+        resolve,
+    };
+    let mut html = blocks_to_html(&blocks, &inline);
+    html.push_str(&parser.footnote_section(&inline));
     html
 }
 
@@ -1565,9 +1574,9 @@ impl<'a> InlineParser<'a> {
     }
 
     /// Full entry: parse to HTML.
-    fn render(mut self) -> String {
+    fn render(mut self, inline: &InlineContext) -> String {
         self.parse(0);
-        render_children(&self.nodes, 0, self.refmap, self.footnotes)
+        render_children(&self.nodes, 0, inline)
     }
 }
 
@@ -1962,12 +1971,7 @@ fn plain_text(nodes: &NodeList, parent: usize) -> String {
     out
 }
 
-fn render_children(
-    nodes: &NodeList,
-    parent: usize,
-    refmap: &HashMap<String, (String, String)>,
-    footnotes: &HashMap<String, usize>,
-) -> String {
+fn render_children(nodes: &NodeList, parent: usize, inline: &InlineContext) -> String {
     let mut out = String::new();
     let mut c = nodes.nodes[parent].first;
     while let Some(i) = c {
@@ -1984,23 +1988,24 @@ fn render_children(
             Kind::Softbreak => out.push('\n'),
             Kind::Emph => {
                 out.push_str("<em>");
-                out.push_str(&render_children(nodes, i, refmap, footnotes));
+                out.push_str(&render_children(nodes, i, inline));
                 out.push_str("</em>");
             }
             Kind::Strong => {
                 out.push_str("<strong>");
-                out.push_str(&render_children(nodes, i, refmap, footnotes));
+                out.push_str(&render_children(nodes, i, inline));
                 out.push_str("</strong>");
             }
             Kind::Del => {
                 out.push_str("<del>");
-                out.push_str(&render_children(nodes, i, refmap, footnotes));
+                out.push_str(&render_children(nodes, i, inline));
                 out.push_str("</del>");
             }
             Kind::Link => {
                 if safe_link_dest(&n.dest) {
                     out.push_str("<a href=\"");
-                    out.push_str(&escape_attr(&n.dest));
+                    let url = (inline.resolve)(&n.dest);
+                    out.push_str(&escape_attr(url.as_deref().unwrap_or(&n.dest)));
                     out.push('"');
                     if !n.title.is_empty() {
                         out.push_str(" title=\"");
@@ -2008,12 +2013,12 @@ fn render_children(
                         out.push('"');
                     }
                     out.push('>');
-                    out.push_str(&render_children(nodes, i, refmap, footnotes));
+                    out.push_str(&render_children(nodes, i, inline));
                     out.push_str("</a>");
                 } else {
                     // Executable / non-web destination (`javascript:`, …):
                     // render the label as plain text rather than a live link.
-                    out.push_str(&render_children(nodes, i, refmap, footnotes));
+                    out.push_str(&render_children(nodes, i, inline));
                 }
             }
             Kind::Image => {
@@ -2047,17 +2052,17 @@ fn render_children(
             }
             Kind::Sup => {
                 out.push_str("<sup>");
-                out.push_str(&render_inline(&n.text, refmap, footnotes));
+                out.push_str(&inline.render(&n.text));
                 out.push_str("</sup>");
             }
             Kind::Sub => {
                 out.push_str("<sub>");
-                out.push_str(&render_inline(&n.text, refmap, footnotes));
+                out.push_str(&inline.render(&n.text));
                 out.push_str("</sub>");
             }
             Kind::Mark => {
                 out.push_str("<mark>");
-                out.push_str(&render_inline(&n.text, refmap, footnotes));
+                out.push_str(&inline.render(&n.text));
                 out.push_str("</mark>");
             }
             Kind::Math => {
@@ -2071,15 +2076,19 @@ fn render_children(
 }
 
 /// Parse a single inline string and render it to HTML.
-fn render_inline(
-    src: &str,
-    refmap: &HashMap<String, (String, String)>,
-    footnotes: &HashMap<String, usize>,
-) -> String {
-    if src.is_empty() {
-        return String::new();
+struct InlineContext<'a> {
+    refs: &'a HashMap<String, (String, String)>,
+    footnotes: &'a HashMap<String, usize>,
+    resolve: &'a dyn Fn(&str) -> Option<String>,
+}
+
+impl InlineContext<'_> {
+    fn render(&self, src: &str) -> String {
+        if src.is_empty() {
+            return String::new();
+        }
+        InlineParser::new(src, self.refs, self.footnotes).render(self)
     }
-    InlineParser::new(src, refmap, footnotes).render()
 }
 
 // ---------------------------------------------------------------------------
@@ -2171,18 +2180,17 @@ impl<'a> BlockParser<'a> {
             .collect()
     }
 
-    fn footnote_section(&self) -> String {
+    fn footnote_section(&self, inline: &InlineContext) -> String {
         if self.footnotes.is_empty() {
             return String::new();
         }
-        let nums = self.footnote_numbers();
         let mut out = String::new();
         out.push_str("\n<div class=\"footnotes\">\n<hr />\n<ol>\n");
         for f in &self.footnotes {
             out.push_str("<li id=\"fn-");
             out.push_str(&escape_attr(&f.label));
             out.push_str("\">\n<p>");
-            out.push_str(&render_inline(&f.lines.join("\n"), &self.refs, &nums));
+            out.push_str(&inline.render(&f.lines.join("\n")));
             out.push_str("</p>\n<a href=\"#fnref-");
             out.push_str(&escape_attr(&f.label));
             out.push_str("\" class=\"footnote-back\">&crarr;</a>\n</li>\n");
@@ -3354,15 +3362,11 @@ fn ref_title(rest: &str) -> Option<(String, usize)> {
 // HTML rendering of blocks
 // ---------------------------------------------------------------------------
 
-fn blocks_to_html(
-    blocks: &[Block],
-    refs: &HashMap<String, (String, String)>,
-    footnotes: &HashMap<String, usize>,
-) -> String {
+fn blocks_to_html(blocks: &[Block], inline: &InlineContext) -> String {
     let mut out = String::new();
     let mut ctx = RenderCtx::default();
     for b in blocks {
-        block_to_html(b, refs, footnotes, &mut ctx, &mut out);
+        block_to_html(b, inline, &mut ctx, &mut out);
     }
     // Resolve `[[TOC]]` placeholders now that every heading in the
     // document has been collected into `ctx.toc`. Replace in reverse so
@@ -3637,13 +3641,7 @@ fn toc_html(toc: &[(usize, String, String)], opts: &TocOptions) -> String {
     out
 }
 
-fn block_to_html(
-    b: &Block,
-    refs: &HashMap<String, (String, String)>,
-    footnotes: &HashMap<String, usize>,
-    ctx: &mut RenderCtx,
-    out: &mut String,
-) {
+fn block_to_html(b: &Block, inline: &InlineContext, ctx: &mut RenderCtx, out: &mut String) {
     match b {
         Block::Paragraph(text) => {
             // a `[[TOC]]` / `[TOC]` marker (case-insensitive, with optional
@@ -3659,7 +3657,7 @@ fn block_to_html(
                 return;
             }
             out.push_str("<p>");
-            out.push_str(&render_inline(text, refs, footnotes));
+            out.push_str(&inline.render(text));
             out.push_str("</p>\n");
         }
         Block::Heading { level, text, id } => {
@@ -3672,7 +3670,7 @@ fn block_to_html(
                 slug
             };
             out.push_str(&format!("<h{level} id=\"{heading_id}\">"));
-            out.push_str(&render_inline(text, refs, footnotes));
+            out.push_str(&inline.render(text));
             out.push_str(&format!("</h{level}>\n"));
         }
         Block::Fence { info, code } => {
@@ -3747,11 +3745,11 @@ fn block_to_html(
             out.push_str("<dl>\n");
             for (term, defs) in entries {
                 out.push_str("<dt>");
-                out.push_str(&render_inline(term, refs, footnotes));
+                out.push_str(&inline.render(term));
                 out.push_str("</dt>\n");
                 for d in defs {
                     out.push_str("<dd>");
-                    out.push_str(&render_inline(d, refs, footnotes));
+                    out.push_str(&inline.render(d));
                     out.push_str("</dd>\n");
                 }
             }
@@ -3775,14 +3773,14 @@ fn block_to_html(
             // (unlike body content, where raw HTML pass-through is allowed by
             // the renderer). `escape_html` first, then inline-render, so the
             // raw text is inert while markdown emphasis/links still work.
-            out.push_str(&render_inline(&crate::html::escape(label), refs, footnotes));
+            out.push_str(&inline.render(&crate::html::escape(label)));
             out.push_str("</p>\n");
-            out.push_str(&blocks_to_html(inner, refs, footnotes));
+            out.push_str(&blocks_to_html(inner, inline));
             out.push_str("</div>\n");
         }
         Block::Quote(inner) => {
             out.push_str("<blockquote>\n");
-            out.push_str(&blocks_to_html(inner, refs, footnotes));
+            out.push_str(&blocks_to_html(inner, inline));
             out.push_str("</blockquote>\n");
         }
         Block::List {
@@ -3810,7 +3808,7 @@ fn block_to_html(
                     let checked = if task { " checked" } else { "" };
                     out.push_str(&format!("<input type=\"checkbox\" disabled{checked} /> "));
                 }
-                let inner = blocks_to_html(&item.blocks, refs, footnotes);
+                let inner = blocks_to_html(&item.blocks, inline);
                 // tight items: collapse a single wrapping paragraph
                 if *tight && inner.starts_with("<p>") && inner.ends_with("</p>\n") {
                     out.push_str(&inner[3..inner.len() - 5]);
@@ -3831,7 +3829,7 @@ fn block_to_html(
                 out.push_str("<th");
                 out.push_str(align_attr(align.get(i).unwrap_or(&None)));
                 out.push('>');
-                out.push_str(&render_inline(h, refs, footnotes));
+                out.push_str(&inline.render(h));
                 out.push_str("</th>");
             }
             out.push_str("</tr>\n</thead>\n<tbody>\n");
@@ -3841,7 +3839,7 @@ fn block_to_html(
                     out.push_str("<td");
                     out.push_str(align_attr(align.get(i).unwrap_or(&None)));
                     out.push('>');
-                    out.push_str(&render_inline(c, refs, footnotes));
+                    out.push_str(&inline.render(c));
                     out.push_str("</td>");
                 }
                 out.push_str("</tr>\n");

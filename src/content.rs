@@ -250,7 +250,7 @@ struct RawArticle {
     slug: String,
     lang: String,
     fm: BTreeMap<String, Value>,
-    html: String,
+    body: String,
     mtime: Option<i64>,
 }
 
@@ -363,7 +363,7 @@ impl Site {
         walk_doc(&doc_root, &doc_root, &mut list);
 
         let mut indices: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-        let mut raws: Vec<RawArticle> = Vec::new();
+        let mut documents = Vec::new();
 
         for (rel_str, abs) in list {
             if rel_str.ends_with(".md") {
@@ -378,32 +378,37 @@ impl Site {
                 };
                 let stem = fname.strip_suffix(".md").unwrap_or(&fname).to_string();
                 let (base, lang) = parse_name(&stem, &languages, &default_lang);
-                let html =
-                    image_path::rewrite_img_srcs(&markdown::render(&body), &dir, &config.routes);
                 let mtime = std::fs::metadata(&abs)
                     .ok()
                     .and_then(|m| m.modified().ok())
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_secs() as i64);
-                if base == "_index" {
-                    indices
-                        .entry(dir.clone())
-                        .or_default()
-                        .push(Value::Map(BTreeMap::from([
-                            ("lang".into(), Value::str(&lang)),
-                            ("fields".into(), Value::Map(fm)),
-                            ("html".into(), Value::str(&html)),
-                        ])));
-                } else {
-                    raws.push(RawArticle {
-                        path: split_dir(&dir),
-                        slug: base,
-                        lang,
-                        fm,
-                        html,
-                        mtime,
-                    });
-                }
+                documents.push(RawArticle {
+                    path: split_dir(&dir),
+                    slug: base,
+                    lang,
+                    fm,
+                    body,
+                    mtime,
+                });
+            }
+        }
+
+        let links = ContentLinks::new(&config, &documents);
+        let mut raws = Vec::new();
+        for doc in documents {
+            if doc.slug == "_index" {
+                let html = links.render(&doc, &config);
+                indices
+                    .entry(doc.path.join("/"))
+                    .or_default()
+                    .push(Value::Map(BTreeMap::from([
+                        ("lang".into(), Value::Str(doc.lang)),
+                        ("fields".into(), Value::Map(doc.fm)),
+                        ("html".into(), Value::Str(html)),
+                    ])));
+            } else {
+                raws.push(doc);
             }
         }
 
@@ -480,10 +485,11 @@ impl Site {
                     .field("author")
                     .map(|s| s.to_string())
                     .unwrap_or_else(|| config.author.clone());
+                let html = links.render(ra, &config);
                 let summary = ra
                     .field("summary")
                     .map(|s| s.to_string())
-                    .unwrap_or_else(|| make_summary(&ra.html, config.summary_length));
+                    .unwrap_or_else(|| make_summary(&html, config.summary_length));
                 // The `layout:` frontmatter field was removed: every article's
                 // role is now derived from its directory. Anything under
                 // `posts/` is an article; everything else is a page.
@@ -529,7 +535,7 @@ impl Site {
                     tags,
                     tag_links,
                     summary,
-                    content: ra.html.clone(),
+                    content: html,
                     meta: ra.fm.get("meta").cloned().unwrap_or_else(Value::map),
                     extra: Value::Map(
                         ra.fm
@@ -1501,6 +1507,87 @@ fn raw_article_url(config: &Config, ra: &RawArticle) -> String {
     match parse_aliases(&ra.fm).first() {
         Some(first) => alias_url(config, first, &ra.lang),
         None => url_for(config, &ra.path, Some(&ra.slug), &ra.lang),
+    }
+}
+
+/// Public paths authors can share across translations, indexed by destination language.
+struct ContentLinks {
+    by_lang: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl ContentLinks {
+    fn new(config: &Config, docs: &[RawArticle]) -> Self {
+        let default = &config.language;
+        let default_aliases: BTreeMap<_, _> = docs
+            .iter()
+            .filter(|doc| &doc.lang == default && doc.slug != "_index")
+            .map(|doc| ((&doc.path, &doc.slug), parse_aliases(&doc.fm)))
+            .collect();
+        let mut by_lang = BTreeMap::new();
+        for lang in config.resolved_languages() {
+            if &lang == default {
+                continue;
+            }
+            let mut routes = BTreeMap::from([
+                ("/".into(), config.lang_prefix(&lang)),
+                (config.tag_index_url(default), config.tag_index_url(&lang)),
+                (config.search_url(default), config.search_url(&lang)),
+            ]);
+            for doc in docs.iter().filter(|doc| doc.lang == lang) {
+                if path_is_posts(&doc.path) {
+                    for dir in prefixes(&doc.path) {
+                        routes.insert(
+                            url_for(config, &dir, None, default),
+                            url_for(config, &dir, None, &lang),
+                        );
+                    }
+                }
+                if doc.slug == "_index" {
+                    routes.insert(
+                        url_for(config, &doc.path, None, default),
+                        url_for(config, &doc.path, None, &lang),
+                    );
+                    continue;
+                }
+                let target = raw_article_url(config, doc);
+                routes.insert(
+                    url_for(config, &doc.path, Some(&doc.slug), default),
+                    target.clone(),
+                );
+                if let Some(aliases) = default_aliases.get(&(&doc.path, &doc.slug)) {
+                    for alias in aliases {
+                        routes.insert(alias_url(config, alias, default), target.clone());
+                    }
+                }
+                if let Some(tags) = doc.fm.get("tags").and_then(Value::as_arr) {
+                    for tag in tags.iter().filter_map(Value::as_str) {
+                        routes.insert(config.tag_url(default, tag), config.tag_url(&lang, tag));
+                    }
+                }
+            }
+            by_lang.insert(lang, routes);
+        }
+        Self { by_lang }
+    }
+
+    fn render(&self, doc: &RawArticle, config: &Config) -> String {
+        let routes = self.by_lang.get(&doc.lang);
+        let html = markdown::render_with_links(&doc.body, &|dest| {
+            let routes = routes?;
+            if !dest.starts_with('/') || dest.starts_with("//") {
+                return None;
+            }
+            let (path, suffix) = dest.split_at(dest.find(['?', '#']).unwrap_or(dest.len()));
+            let first = path[1..].split('/').next().unwrap_or("");
+            if self.by_lang.contains_key(first) || first == config.language {
+                return None;
+            }
+            let url = routes
+                .get(path)
+                .or_else(|| routes.get(&format!("{path}/")))?;
+            Some(format!("{url}{suffix}"))
+        });
+        image_path::rewrite_img_srcs(&html, &doc.path.join("/"), &config.routes)
     }
 }
 

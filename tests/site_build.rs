@@ -2598,3 +2598,78 @@ site_name = "码德网"
     let html = mdweb::render::render_home(&site2, "en", 1).expect("render fb");
     assert!(html.contains("<span class=\"brand-name\">Plain Blog</span>"));
 }
+
+#[test]
+fn markdown_links_use_published_translations_in_articles_and_indices() {
+    let dir = tempdir("localized-links");
+    write(
+        &dir,
+        "site.toml",
+        "languages = [\"en\", \"zh\"]\n[routes]\nposts = \"blog\"\n",
+    );
+    let body = "[target][post] [alias](/original/) [category](/blog/guide/) [section](/pages/docs/) [missing](/blog/guide/only/) [explicit](/zh/original/) [external](//example.org/blog/) [anchor](#top) ![cover](/blog/guide/target/) `[sample](/original/)`\n\n[post]: /blog/guide/target?q=1&x=2#details";
+    for name in [
+        "content/_index.zh.md",
+        "content/posts/guide/_index.zh.md",
+        "content/pages/docs/_index.zh.md",
+        "content/pages/intro.zh.md",
+        "content/pages/intro.md",
+    ] {
+        write(&dir, name, body);
+    }
+    write(
+        &dir,
+        "content/posts/guide/target.md",
+        "---\naliases = [\"original\"]\n---\nTarget",
+    );
+    write(
+        &dir,
+        "content/posts/guide/target.zh.md",
+        "---\naliases = [\"translated\"]\n---\n译文",
+    );
+    write(&dir, "content/posts/guide/only.md", "English only");
+    write(
+        &dir,
+        "content/posts/guide/only.zh.md",
+        "---\ndraft: true\n---\n草稿",
+    );
+    let site = Site::build(&dir, None).unwrap();
+    let intro = |lang| {
+        &site
+            .articles
+            .iter()
+            .find(|a| a.slug == "intro" && a.lang == lang)
+            .unwrap()
+            .content
+    };
+    for html in [
+        intro("zh").as_str(),
+        &site.home_content["zh"],
+        site.indices["posts/guide"][0]
+            .path("html")
+            .unwrap()
+            .as_str()
+            .unwrap(),
+        site.indices["pages/docs"][0]
+            .path("html")
+            .unwrap()
+            .as_str()
+            .unwrap(),
+    ] {
+        for expected in [
+            "href=\"/zh/translated/?q=1&amp;x=2#details\"",
+            "href=\"/zh/translated/\"",
+            "href=\"/zh/blog/guide/\"",
+            "href=\"/zh/pages/docs/\"",
+            "href=\"/blog/guide/only/\"",
+            "href=\"/zh/original/\"",
+            "href=\"//example.org/blog/\"",
+            "href=\"#top\"",
+            "src=\"/blog/guide/target/\"",
+            "<code>[sample](/original/)</code>",
+        ] {
+            assert!(html.contains(expected), "{expected} in {html}");
+        }
+    }
+    assert!(intro("en").contains("href=\"/original/\""));
+}

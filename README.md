@@ -724,6 +724,12 @@ Per-template:
 
 ## Multi-language URLs
 
+In Markdown articles and `_index.md` introductions, use a root-relative link such as
+`[Install](/posts/guide/installing-mdweb/)` in every translation. The site links to
+the published version in the current language, including its configured route or
+canonical alias. If that translation is missing, the original link is kept.
+Explicit language prefixes, query strings and fragments are preserved.
+
 The default language is served at unprefixed paths (`/posts/guide/hello-world/`); other
 languages get a prefix (`/zh/posts/guide/hello-world/`). The language switcher uses
 `languages[].url`.

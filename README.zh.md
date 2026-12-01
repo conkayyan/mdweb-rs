@@ -683,6 +683,10 @@ aliases = ["about-us", "contact"]
 
 ## 多语言 URL
 
+在 Markdown 文章和 `_index.md` 简介中，各个译本可以共用从站点根目录开始的链接，
+例如 `[安装](/posts/guide/installing-mdweb/)`。站点会链接到当前语言已发布的版本，
+并使用其实际路由或首选别名。缺少译文时沿用原链接。显式语言前缀、查询参数和片段均会保留。
+
 默认语言通过无前缀路径提供（`/posts/hello-world/`）；其他语言带前缀
 （`/zh/posts/hello-world/`）。语言切换器使用 `languages[].url`。
 
