@@ -1,6 +1,6 @@
 //! Native SVG diagram renderer.
 //!
-//! Five Mermaid / Graphviz-style diagram families are supported:
+//! Six diagram families are supported:
 //!
 //! - [`flowchart`] — `flowchart TD|LR|RL|BT` / `graph …` with all the
 //!   standard node shapes and edge operators.
@@ -32,24 +32,13 @@ pub mod plantuml;
 /// Dispatch a diagram source string to the right renderer. Returns
 /// `None` when nothing recognised the syntax.
 pub fn render(src: &str) -> Option<String> {
-    let trimmed = src.trim_start();
-    let first_line = trimmed.lines().next().unwrap_or("").trim();
-    let first = first_line
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    // `flowchart` / `graph` are flowchart directives — keep their
-    // original casing in the renderer but inspect via the lowered form.
-    if first == "flowchart" || first == "graph" {
-        return flowchart::render(src);
-    }
-    match first.as_str() {
+    match kind_of(src)? {
+        "flowchart" => flowchart::render(src),
         "pie" => pie::render(src),
         "gantt" => gantt::render(src),
-        "classdiagram" => class::render(src),
-        "@startuml" => plantuml::render(src),
-        "digraph" | "graph" | "strictdigraph" | "strictgraph" => dot::render(src),
+        "class" => class::render(src),
+        "plantuml" => plantuml::render(src),
+        "dot" => dot::render(src),
         _ => None,
     }
 }
@@ -58,15 +47,38 @@ pub fn render(src: &str) -> Option<String> {
 /// `markdown.rs` pick the right fenced-code-block class without
 /// running the full pipeline twice.
 pub fn kind_of(src: &str) -> Option<&'static str> {
-    let trimmed = src.trim_start();
-    let first_line = trimmed.lines().next().unwrap_or("").trim();
-    let first = first_line
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let mut source = src.trim_start();
+    while source.starts_with("%%") {
+        source = source.split_once('\n')?.1.trim_start();
+    }
+    let keyword_end = source
+        .find(|c: char| c.is_whitespace() || c == '{')
+        .unwrap_or(source.len());
+    let first = source[..keyword_end].to_ascii_lowercase();
+    let header = source[keyword_end..].trim_start();
     match first.as_str() {
-        "flowchart" | "graph" => Some("flowchart"),
+        "graph" => {
+            // Both languages accept a graph named LR. The DOT header ends in a brace.
+            let after_name = header
+                .trim_start_matches(|c: char| !c.is_whitespace() && c != '{')
+                .trim_start();
+            if header.starts_with('{') || after_name.starts_with('{') || header.starts_with('"') {
+                Some("dot")
+            } else {
+                Some("flowchart")
+            }
+        }
+        "strict"
+            if header
+                .split([' ', '{', '\n', '\t', '\r'])
+                .next()
+                .is_some_and(|w| {
+                    w.eq_ignore_ascii_case("graph") || w.eq_ignore_ascii_case("digraph")
+                }) =>
+        {
+            Some("dot")
+        }
+        "flowchart" => Some("flowchart"),
         "pie" => Some("pie"),
         "gantt" => Some("gantt"),
         "classdiagram" => Some("class"),

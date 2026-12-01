@@ -328,10 +328,9 @@ mod tests {
             out.contains("<text"),
             "the A and B labels are typeset: {out}"
         );
-        // 76 pt wide at 1 pt = 1/10 em (LaTeX's 10 pt basis), plus stroke +
-        // arrow + padding; labels are hugged to their ink so the canvas
-        // carries no phantom margin.
-        assert!(out.contains("width=\"7.9"), "sized in em: {out}");
+        // B starts 6.9 em from A. Its 0.66 em advance and the two 0.25 em
+        // margins put the right edge of the canvas at 8.06 em.
+        assert!(out.contains("width=\"8.06em\""), "sized in em: {out}");
     }
 
     #[test]

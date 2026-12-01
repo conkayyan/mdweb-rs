@@ -266,7 +266,7 @@ enum LineKind {
 
 /// The marker drawn at one end of a relation.
 #[derive(Clone, Copy)]
-enum Marker {
+pub(super) enum Marker {
     /// Hollow triangle (inheritance / realization). Apex touches the box edge.
     Triangle,
     /// Solid triangle (dependency direction arrow).
@@ -1942,7 +1942,7 @@ fn label_anchor(
 /// Emit a polygon marker at `(px,py)`. `away` is the angle pointing from the
 /// box into the diagram; the marker's apex touches the box edge and its body
 /// extends along `away`.
-fn marker_svg(p: (f64, f64), away: f64, m: Marker) -> String {
+pub(super) fn marker_svg(p: (f64, f64), away: f64, m: Marker) -> String {
     let (px, py) = p;
     let (sa, ca) = away.sin_cos();
     let depth = m.depth();

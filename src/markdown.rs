@@ -2534,8 +2534,8 @@ impl<'a> BlockParser<'a> {
         let mut code: Vec<String> = Vec::new();
         while !self.is_end() {
             let l = self.line().unwrap();
-            if let Some((_, c, len)) = fence_start(l) {
-                if c == fc && len >= flen {
+            if let Some((info, c, len)) = fence_start(l) {
+                if indent_of(l) <= 3 && info.is_empty() && c == fc && len >= flen {
                     let next = self.pos + 1;
                     self.pos = next;
                     return (code.join("\n"), next);
@@ -3076,6 +3076,9 @@ fn fence_start(line: &str) -> Option<(String, char, usize)> {
         return None;
     }
     let info = t[len..].trim().to_string();
+    if c == '`' && info.contains('`') {
+        return None;
+    }
     Some((info, c, len))
 }
 
@@ -3674,20 +3677,8 @@ fn block_to_html(
         }
         Block::Fence { info, code } => {
             let lang = info.split_whitespace().next().unwrap_or("");
-            // Diagram blocks. Accept either an explicit language
-            // (`mermaid`, `flowchart`, `pie`, `gantt`, `class`,
-            // `plantuml`, `dot`) or any lang the dispatcher recognises
-            // by inspecting the first line of the body.
-            let diagram_lang = match lang {
-                "mermaid" | "flowchart" => Some("flowchart"),
-                "pie" => Some("pie"),
-                "gantt" => Some("gantt"),
-                "class" | "classdiagram" => Some("class"),
-                "plantuml" => Some("plantuml"),
-                "dot" | "graphviz" => Some("dot"),
-                _ => None,
-            };
-            if let Some(kind) = diagram_lang.or_else(|| crate::diagram::kind_of(code)) {
+            // Use the source directive for both the SVG and its wrapper.
+            if let Some(kind) = crate::diagram::kind_of(code) {
                 if let Some(svg) = crate::diagram::render(code) {
                     let class = match kind {
                         "flowchart" => "mermaid",
@@ -3884,6 +3875,28 @@ fn plain_inline_text(src: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagram_fence_uses_the_rendered_family() {
+        for (source, family) in [
+            ("graph LR\nA --> B", "mermaid"),
+            ("graph LR { A -- B }", "dot"),
+            ("strict graph { A -- B }", "dot"),
+            ("%% leading comment\npie\nOnly : 1", "pie"),
+        ] {
+            let html = render(&format!("```mermaid\n{source}\n```"));
+            assert!(
+                html.starts_with(&format!("<div class=\"{family}\"><svg")),
+                "{html}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_bare_unindented_fence_closes_code() {
+        let html = render("~~~~text\n~~~~mermaid\n    ~~~~\nend\n~~~~");
+        assert!(html.contains("~~~~mermaid\n    ~~~~\nend</code>"), "{html}");
+    }
 
     #[test]
     fn inline_code_span_is_not_reparsed() {

@@ -108,7 +108,7 @@ impl Typeset {
         let mut y1 = f64::NEG_INFINITY;
         for ink in &self.ink {
             let (ix0, iy0, ix1, iy1) = match ink {
-                Ink::T { x, y, s, .. } => (*x, *y, *x + 0.5 * *s, *y + 0.8 * *s),
+                Ink::T { x, y, s, t, .. } => (*x, *y, *x + text_w(t) * s, *y + 0.8 * *s),
                 Ink::R { x0, y0, x1, y1 } => (*x0, *y0, *x1, *y1),
                 Ink::P { x, y, sf, .. } | Ink::F { x, y, sf, .. } => (*x, *y, *x + *sf, *y + *sf),
             };
@@ -135,8 +135,17 @@ impl Typeset {
                     italic,
                     bold,
                 } => {
+                    // Keep a run's advance consistent with layout across fallback fonts.
+                    let advance = if t.chars().nth(1).is_some() {
+                        format!(
+                            " textLength=\"{}\" lengthAdjust=\"spacingAndGlyphs\"",
+                            fmt(text_w(t) * s)
+                        )
+                    } else {
+                        String::new()
+                    };
                     parts.push_str(&format!(
-                    "<text x=\"{}\" y=\"{}\" font-size=\"{}\"{} text-anchor=\"start\">{}</text>",
+                    "<text x=\"{}\" y=\"{}\" font-size=\"{}\"{}{advance} text-anchor=\"start\">{}</text>",
                     fmt(x_off + x),
                     fmt(y_base - y),
                     fmt(*s),
@@ -1118,6 +1127,7 @@ fn unit_w(c: char) -> f64 {
         'f' | 't' | 'r' => 0.40,
         'm' | 'w' | 'M' | 'W' => 0.82,
         'A'..='Z' => 0.66,
+        '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' => 1.0,
         'a'..='z' => 0.54,
         '0'..='9' => 0.50,
         '∫' => 0.9,

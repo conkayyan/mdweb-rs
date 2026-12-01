@@ -87,6 +87,8 @@ the middle:
 A commutative square with two arrows on `A`, one on `B`, and one on `D`,
 each carrying its own label position (`^` above, `_` below, `|` inline):
 
+Rows and columns expand around wide formulas and arrow labels.
+
 ```math
 \xymatrix{
   A \ar[r]^f \ar[d]_g &
@@ -119,6 +121,8 @@ length and a `pos=0.03,below` `$\alpha$` placed near the `$A$` vertex:
 A fine grid plus two coordinate axes, with `plot (\x,{sin(\x r)})` for
 the sine curve and a second blue `plot (\x,\x)` for the line `y = x`.
 Both plots share `domain=0:2`, set on the environment:
+
+An undefined sample starts a new curve segment at the next valid point. To plot near a known pole between samples, use separate domains on either side.
 
 ```math
 \begin{tikzpicture}[domain=0:2]

@@ -43,14 +43,54 @@ pub(crate) fn render(src: &str) -> Option<Canvas> {
     }
     let mut canvas = Canvas::default();
 
-    // Entry radii drive how far arrows stop short of their endpoints.
-    let radius = |e: &Entry| match &e.ts {
-        Some(ts) => (ts.w / 2.0).max((ts.h + ts.d) / 2.0) + ENTRY_PAD,
-        None => ENTRY_PAD,
+    // Reserve the measured entry boxes and enough space between adjacent
+    // boxes for the arrow and its label. Keep the standard grid for small cells.
+    let mut widths = vec![0.0_f64; entries.iter().map(|e| e.col).max()? + 1];
+    let mut heights = vec![0.0_f64; entries.iter().map(|e| e.row).max()? + 1];
+    let mut col_gaps = vec![1.5_f64; widths.len()];
+    let mut row_gaps = vec![1.5_f64; heights.len()];
+    for e in &entries {
+        if let Some(ts) = &e.ts {
+            widths[e.col] = widths[e.col].max(ts.w);
+            heights[e.row] = heights[e.row].max(ts.h + ts.d);
+        }
+        for arrow in &e.arrows {
+            for (_, body) in &arrow.labels {
+                if let Some(ts) = math_label(body) {
+                    if arrow.dcol != 0 {
+                        let gap = if arrow.dcol < 0 {
+                            e.col.saturating_sub(1)
+                        } else {
+                            e.col
+                        };
+                        col_gaps[gap] = col_gaps[gap].max(ts.w + 1.0);
+                    }
+                    if arrow.drow != 0 {
+                        let gap = if arrow.drow < 0 {
+                            e.row.saturating_sub(1)
+                        } else {
+                            e.row
+                        };
+                        row_gaps[gap] = row_gaps[gap].max(ts.h + ts.d + 1.0);
+                    }
+                }
+            }
+        }
+    }
+    fn positions(sizes: &[f64], gaps: &[f64]) -> Vec<f64> {
+        let mut positions = vec![0.0];
+        for (i, pair) in sizes.windows(2).enumerate() {
+            positions.push(positions[i] + EM_PER_XY_CELL.max((pair[0] + pair[1]) / 2.0 + gaps[i]));
+        }
+        positions
+    }
+    let xs = positions(&widths, &col_gaps);
+    let ys = positions(&heights, &row_gaps);
+    let axis = |positions: &[f64], i: usize| {
+        let last = i.min(positions.len() - 1);
+        positions[last] + (i - last) as f64 * EM_PER_XY_CELL
     };
-    let centre = |row: usize, col: usize| -> Pt {
-        (col as f64 * EM_PER_XY_CELL, -(row as f64) * EM_PER_XY_CELL)
-    };
+    let centre = |row, col| -> Pt { (axis(&xs, col), -axis(&ys, row)) };
 
     for e in &entries {
         if let Some(ts) = &e.ts {
@@ -78,6 +118,12 @@ pub(crate) fn render(src: &str) -> Option<Canvas> {
                 continue;
             }
             let (ux, uy) = (dx / len, dy / len);
+            let radius = |e: &Entry| {
+                e.ts.as_ref().map_or(ENTRY_PAD, |ts| {
+                    ((ts.w / 2.0 + ENTRY_PAD) / ux.abs())
+                        .min(((ts.h + ts.d) / 2.0 + ENTRY_PAD) / uy.abs())
+                })
+            };
             let r0 = radius(e);
             let r1 = entries
                 .iter()
@@ -292,6 +338,24 @@ mod tests {
   D \ar[r]_{f'} &
   C
 }";
+
+    #[test]
+    fn wide_entries_keep_their_arrow() {
+        let canvas = render(r"\xymatrix{ABCDEFGHIJKLM \ar[r]^{abcdef} & NOPQRSTUVWXYZ}").unwrap();
+        let last = canvas
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Label { at, ts, .. } if at.0 > 0.0 => Some((at, ts)),
+                _ => None,
+            })
+            .unwrap();
+        assert!(canvas.bbox().x1 >= last.0 .0 + last.1.w / 2.0 - 0.2);
+        assert!(canvas
+            .items
+            .iter()
+            .any(|item| matches!(item, Item::Path { .. })));
+    }
 
     #[test]
     fn renders_the_commutative_square() {

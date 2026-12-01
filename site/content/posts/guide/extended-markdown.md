@@ -94,10 +94,24 @@ digraph G {
 }
 ```
 
+A Gantt chart with a task that depends on the previous one:
+
+```mermaid
+gantt
+    dateFormat YYYY-MM-DD
+    section Release
+    Verify the documentation and translated examples :review, 2026-05-04, 3d
+    Publish :after review, 1d
+```
+
 Anything mdweb doesn't recognise natively (Mermaid `sequenceDiagram`,
 `stateDiagram-v2`, `journey`, PlantUML `sequence`/`activity`, …) falls
 back gracefully to a code block — you can keep iterating on a diagram
 without breaking the page.
+
+Wide diagrams scroll within the article on small screens. Pie charts put small percentages in the legend, and long task and category names wrap. Both Mermaid `graph LR` and undirected DOT (`graph { A -- B }` or `strict graph`) are recognized.
+
+When showing fenced syntax as source, use a longer outer fence. A closing fence may have trailing whitespace only.
 
 ## Markdown tables
 

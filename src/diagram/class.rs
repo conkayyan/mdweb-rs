@@ -19,14 +19,15 @@
 //! Mermaid uses. Relationships are anchored to the side midpoint
 //! facing the other class. Returns `None` when no classes are found.
 
-use super::common::{approx_text_width, escape_text, palette_color, shape_path};
-use std::collections::HashMap;
+use super::common::{approx_text_width, escape_text, palette_color};
+use super::plantuml::{marker_svg, Marker};
+use std::collections::{HashMap, HashSet};
 
 /// Render a Mermaid classDiagram source to SVG. `None` if no classes.
 pub fn render(src: &str) -> Option<String> {
     let mut title = String::new();
     let mut classes: Vec<ClassDef> = Vec::new();
-    let mut rels: Vec<Relation> = Vec::new();
+    let mut relation_lines = Vec::new();
     let mut idx: HashMap<String, usize> = HashMap::new();
 
     let mut in_class: Option<usize> = None;
@@ -60,7 +61,7 @@ pub fn render(src: &str) -> Option<String> {
                     classes.push(ClassDef::new(name.clone()));
                     idx.insert(name.clone(), classes.len() - 1);
                 }
-                in_class = idx.get(&name).copied();
+                in_class = None;
                 continue;
             }
         }
@@ -74,17 +75,54 @@ pub fn render(src: &str) -> Option<String> {
             continue;
         }
         // Relationship line.
-        if let Some(rel) = parse_relation(line, &idx) {
-            rels.push(rel);
-        }
+        relation_lines.push(line);
     }
     if classes.is_empty() {
         return None;
     }
 
-    layout(&mut classes, &rels);
+    let rels: Vec<_> = relation_lines
+        .iter()
+        .filter_map(|line| parse_relation(line, &idx))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut port_counts = vec![0; classes.len()];
+    let ports: Vec<_> = rels
+        .iter()
+        .map(|r| {
+            let first = seen.insert((r.from.min(r.to), r.from.max(r.to)));
+            if r.from.abs_diff(r.to) == 1 && first {
+                return None;
+            }
+            port_counts[r.from] += 1;
+            let start = port_counts[r.from];
+            port_counts[r.to] += 1;
+            Some((start, port_counts[r.to]))
+        })
+        .collect();
+
+    layout(&mut classes, &rels, &port_counts);
     let mut out = String::new();
-    let (mw, mh) = dimensions(&classes, title.is_empty());
+    let (mut mw, mh) = dimensions(&classes, !title.is_empty());
+    for r in &rels {
+        let node = &classes[r.from];
+        mw = mw.max(node.x + node.w / 2.0 + approx_text_width(&r.label) / 2.0 + 16.0);
+    }
+    let routes: Vec<_> = rels
+        .iter()
+        .zip(ports)
+        .map(|(r, ports)| {
+            let (start, end) = ports?;
+            let half_label = approx_text_width(&r.label) / 2.0 + 10.0;
+            let x = mw + half_label;
+            mw = x + half_label + 16.0;
+            let port_y = |i: usize, n: usize| {
+                classes[i].y + classes[i].h * n as f64 / (port_counts[i] + 1) as f64
+            };
+            Some((x, port_y(r.from, start), port_y(r.to, end)))
+        })
+        .collect();
+    mw = mw.max(approx_text_width(&title) * 1.5 + 24.0);
     out.push_str(&format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" \
          width=\"{mw:.0}\" height=\"{mh:.0}\" \
@@ -94,15 +132,15 @@ pub fn render(src: &str) -> Option<String> {
     ));
     if !title.is_empty() {
         out.push_str(&format!(
-            "<text x=\"{:.0}\" y=\"28\" font-size=\"16\" font-weight=\"600\" \
+            "<text x=\"{:.0}\" y=\"28\" font-size=\"16\" text-anchor=\"middle\" font-weight=\"600\" \
              font-family=\"sans-serif, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, Hiragino Sans GB, Source Han Sans SC, WenQuanYi Micro Hei\" fill=\"#24292f\">{}</text>",
             mw / 2.0,
             escape_text(&title)
         ));
     }
     // Edges first so boxes overlap them at the boundary.
-    for r in &rels {
-        if let Some(s) = render_relation(r, &classes) {
+    for (r, lane) in rels.iter().zip(routes) {
+        if let Some(s) = render_relation(r, &classes, lane) {
             out.push_str(&s);
         }
     }
@@ -140,10 +178,6 @@ impl ClassDef {
 struct Member {
     vis: Visibility,
     name: String,
-    /// `true` if this is a method (has `()`).
-    is_method: bool,
-    /// Optional return type as Mermaid writes it (`: Type`).
-    ty: String,
 }
 
 #[derive(Clone, Copy)]
@@ -159,7 +193,8 @@ enum RelKind {
     Inheritance, // <|--
     Composition, // *--
     Aggregation, // o--
-    Association, // --> or --
+    Association, // -->
+    Line,        // --
     Dependency,  // ..>  or ..
     Realization, // ..|>
     Dashed,      // ..
@@ -197,27 +232,7 @@ fn parse_member(line: &str) -> Member {
             _ => {}
         }
     }
-    let is_method = s.contains('(');
-    let mut ty = String::new();
-    if let Some(idx) = s.find(':') {
-        let (name, rest) = s.split_at(idx);
-        let rest_owned = rest[1..].trim().to_string();
-        let name_owned = name.trim().to_string();
-        s = name_owned;
-        ty = rest_owned;
-    }
-    if is_method {
-        // strip everything from `(` onward including any return type
-        if let Some(idx) = s.find('(') {
-            s = s[..idx].trim().to_string();
-        }
-    }
-    Member {
-        vis,
-        name: s,
-        is_method,
-        ty,
-    }
+    Member { vis, name: s }
 }
 
 fn parse_relation(line: &str, idx: &HashMap<String, usize>) -> Option<Relation> {
@@ -230,7 +245,7 @@ fn parse_relation(line: &str, idx: &HashMap<String, usize>) -> Option<Relation> 
         ("..>", RelKind::Dependency),
         ("..", RelKind::Dashed),
         ("-->", RelKind::Association),
-        ("--", RelKind::Association),
+        ("--", RelKind::Line),
     ];
     let mut best: Option<(usize, &str, RelKind)> = None;
     for (op, kind) in candidates {
@@ -271,40 +286,40 @@ fn split_label(s: &str) -> (String, String) {
 
 /// Lay the classes out in a vertical stack; use a single column for
 /// now (good enough for the common case of 2–6 classes).
-fn layout(classes: &mut [ClassDef], rels: &[Relation]) {
+fn layout(classes: &mut [ClassDef], rels: &[Relation], ports: &[usize]) {
     let pad_x = 12.0_f64;
     let pad_y = 16.0_f64;
-    let title_h = 22.0_f64;
-    let member_h = 15.0_f64;
-    for c in classes.iter_mut() {
+    let title_h = 24.0_f64;
+    let member_h = 16.0_f64;
+    for (c, &count) in classes.iter_mut().zip(ports) {
         let mut max_w = approx_text_width(&c.name) + pad_x * 2.0;
         for m in &c.members {
-            let t = format!(
-                "{}{}",
-                m.name,
-                if m.ty.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {}", m.ty)
-                }
-            );
-            max_w = max_w.max(approx_text_width(&t) + pad_x * 2.0 + 12.0);
+            max_w = max_w.max(approx_text_width(&m.name) + pad_x * 2.0 + 12.0);
         }
-        c.w = max_w.max(120.0);
+        c.w = max_w
+            .max(approx_text_width(&c.name) * 1.2 + 24.0)
+            .max(120.0);
         let h = title_h + (c.members.len().max(1) as f64) * member_h + pad_y;
-        c.h = h;
+        c.h = h.max((count + 1) as f64 * 14.0);
     }
-    // Initial vertical stack at x=40.
-    let x = 40.0_f64;
+    let widest = classes.iter().map(|c| c.w).fold(0.0, f64::max);
+    let label_width = rels
+        .iter()
+        .map(|r| approx_text_width(&r.label) + 12.0)
+        .fold(0.0, f64::max);
+    let center = 16.0 + widest.max(label_width) / 2.0;
+    let mut gaps = vec![24.0; classes.len()];
+    for r in rels {
+        if r.from.abs_diff(r.to) == 1 && !r.label.is_empty() {
+            gaps[r.from.min(r.to)] = 56.0;
+        }
+    }
     let mut y = 36.0_f64;
-    for c in classes.iter_mut() {
-        c.x = x;
+    for (c, gap) in classes.iter_mut().zip(gaps) {
+        c.x = center - c.w / 2.0;
         c.y = y;
-        y += c.h + 24.0;
+        y += c.h + gap;
     }
-    // If there are relationships, prefer to place `to` to the right
-    // of `from` so the inheritance arrow goes left-to-right.
-    let _ = rels;
 }
 
 fn dimensions(classes: &[ClassDef], has_title: bool) -> (f64, f64) {
@@ -326,6 +341,7 @@ fn render_class(c: &ClassDef, idx: usize) -> String {
     let title_h = 24.0_f64;
     let member_h = 16.0_f64;
     let color = palette_color(idx);
+    s.push_str(&format!(r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="4" fill="#fff" stroke="#94a3b8"/>"##, c.x, c.y, c.w, c.h));
     // Title row.
     s.push_str(&format!(
         "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" \
@@ -338,7 +354,7 @@ fn render_class(c: &ClassDef, idx: usize) -> String {
     ));
     s.push_str(&format!(
         "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"13\" font-weight=\"600\" \
-         text-anchor=\"middle\" font-family=\"sans-serif, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, Hiragino Sans GB, Source Han Sans SC, WenQuanYi Micro Hei\" fill=\"#ffffff\">{}</text>",
+         text-anchor=\"middle\" font-family=\"sans-serif, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, Hiragino Sans GB, Source Han Sans SC, WenQuanYi Micro Hei\" fill=\"#24292f\">{}</text>",
         c.x + c.w / 2.0,
         c.y + title_h - 7.0,
         escape_text(&c.name)
@@ -352,18 +368,7 @@ fn render_class(c: &ClassDef, idx: usize) -> String {
             Visibility::Protected => "#",
             Visibility::Package => "~",
         };
-        let kind_glyph = if m.is_method { "()" } else { "" };
-        let line = format!(
-            "{}{}{}{}",
-            glyph,
-            m.name,
-            kind_glyph,
-            if m.ty.is_empty() {
-                String::new()
-            } else {
-                format!(": {}", m.ty)
-            }
-        );
+        let line = format!("{glyph}{}", m.name);
         s.push_str(&format!(
             "<text x=\"{:.1}\" y=\"{y:.1}\" font-size=\"11\" \
              font-family=\"monospace\" fill=\"#24292f\">{}</text>",
@@ -371,46 +376,52 @@ fn render_class(c: &ClassDef, idx: usize) -> String {
             escape_text(&line)
         ));
     }
-    // Box outline (drawn after so the row dividers don't break it).
-    s.push_str(&shape_path(0, c.x, c.y, c.w, c.h));
-    s.push_str(&format!(
-        " fill=\"#fff\" stroke=\"#24292f\" stroke-width=\"1.2\"/>"
-    ));
     s
 }
 
-fn render_relation(r: &Relation, classes: &[ClassDef]) -> Option<String> {
+fn render_relation(
+    r: &Relation,
+    classes: &[ClassDef],
+    lane: Option<(f64, f64, f64)>,
+) -> Option<String> {
     let from = classes.get(r.from)?;
     let to = classes.get(r.to)?;
-    let (x1, y1) = mid_side(from, to);
-    let (x2, y2) = mid_side(to, from);
+    let ((x1, y1), (x2, y2)) = if let Some((_, sy, ey)) = lane {
+        ((from.x + from.w, sy), (to.x + to.w, ey))
+    } else {
+        (mid_side(from, to), mid_side(to, from))
+    };
     let stroke = "#24292f";
     let dash = match r.kind {
         RelKind::Dependency | RelKind::Dashed | RelKind::Realization => "6 4",
         _ => "none",
     };
-    let arrow_at_end = matches!(
-        r.kind,
-        RelKind::Inheritance | RelKind::Association | RelKind::Dependency | RelKind::Realization
-    );
-    let arrow_at_start = matches!(r.kind, RelKind::Composition | RelKind::Aggregation);
     let mut s = String::new();
-    s.push_str(&format!(
-        "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" \
+    let (start_angle, end_angle) = if let Some((x, _, _)) = lane {
+        s.push_str(&format!(r#"<path d="M {x1:.1} {y1:.1} H {x:.1} V {y2:.1} H {x2:.1}" fill="none" stroke="{stroke}" stroke-width="1.4" stroke-dasharray="{dash}"/>"#));
+        (0.0, 0.0)
+    } else {
+        s.push_str(&format!(
+            "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" \
          stroke=\"{stroke}\" stroke-width=\"1.4\" stroke-dasharray=\"{dash}\"/>"
-    ));
-    if arrow_at_end {
-        let ang = (y2 - y1).atan2(x2 - x1);
-        s.push_str(&arrowhead(x2, y2, ang, false, r.kind));
-    }
-    if arrow_at_start {
-        let ang = (y1 - y2).atan2(x1 - x2);
-        s.push_str(&arrowhead(x1, y1, ang, true, r.kind));
+        ));
+        ((y2 - y1).atan2(x2 - x1), (y1 - y2).atan2(x1 - x2))
+    };
+    let marker = match r.kind {
+        RelKind::Inheritance => Some(((x1, y1), start_angle, Marker::Triangle)),
+        RelKind::Realization => Some(((x2, y2), end_angle, Marker::Triangle)),
+        RelKind::Composition => Some(((x1, y1), start_angle, Marker::FilledDiamond)),
+        RelKind::Aggregation => Some(((x1, y1), start_angle, Marker::Diamond)),
+        RelKind::Association | RelKind::Dependency => Some(((x2, y2), end_angle, Marker::Arrow)),
+        RelKind::Line | RelKind::Dashed => None,
+    };
+    if let Some((p, angle, marker)) = marker {
+        s.push_str(&marker_svg(p, angle, marker));
     }
     if !r.label.is_empty() {
         let bw = approx_text_width(&r.label) + 12.0;
         let bh = 16.0_f64;
-        let tx = (x1 + x2) / 2.0;
+        let tx = lane.map_or((x1 + x2) / 2.0, |(x, _, _)| x);
         let ty = (y1 + y2) / 2.0;
         s.push_str(&format!(
             "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"{bw:.1}\" height=\"{bh:.1}\" rx=\"3\" \
@@ -446,38 +457,20 @@ fn mid_side(c: &ClassDef, other: &ClassDef) -> (f64, f64) {
     }
 }
 
-fn arrowhead(px: f64, py: f64, angle: f64, hollow: bool, kind: RelKind) -> String {
-    let (s, c) = (angle.sin(), angle.cos());
-    let back = 10.0;
-    let side = 6.0;
-    let bx = px - back * c;
-    let by = py - back * s;
-    let p1x = bx + side * (-s);
-    let p1y = by + side * c;
-    let p2x = bx + side * s;
-    let p2y = by - side * c;
-    let fill = if hollow { "#ffffff" } else { "#24292f" };
-    let stroke = "#24292f";
-    // Triangular hollow head for inheritance/realization
-    match kind {
-        RelKind::Inheritance | RelKind::Realization => {
-            format!(
-                "<polygon points=\"{px:.1},{py:.1} {p1x:.1},{p1y:.1} {p2x:.1},{p2y:.1}\" \
-                 fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"1\"/>"
-            )
-        }
-        _ => {
-            format!(
-                "<polygon points=\"{px:.1},{py:.1} {p1x:.1},{p1y:.1} {p2x:.1},{p2y:.1}\" \
-                 fill=\"{fill}\"/>"
-            )
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::render;
+
+    #[test]
+    fn forward_relations_and_method_signatures_survive_layout() {
+        let out = render("classDiagram\nService --> Adapter : calls\nclass Service {\n+fetch(request: Request): Result\n}\nclass Store\nclass Adapter").unwrap();
+        assert!(out.contains(">+fetch(request: Request): Result</text>"));
+        assert!(out.contains(">calls</text>") && out.contains("<polygon"));
+        assert!(
+            !out.contains("</text>M "),
+            "path data must be inside an SVG element"
+        );
+    }
 
     #[test]
     fn renders_class_diagram() {

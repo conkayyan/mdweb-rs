@@ -11,11 +11,11 @@
 //! Slices are drawn clockwise starting from 12 o'clock, matching what
 //! Mermaid's pie renders. A colour-key legend runs down the right side
 //! so each category name sits next to its slice colour. Small slices
-//! (< 5%) get an outside connector line so the label doesn't crowd the
+//! show their percentage in the legend to avoid crowding the
 //! slice. Returns `None` when no data rows are found so the caller can
 //! fall back to a code block.
 
-use super::common::{escape_text, palette_color, FONT_FAMILY};
+use super::common::{approx_text_width, escape_text, palette_color, wrap_lines, FONT_FAMILY};
 
 /// Render a Mermaid pie source to SVG. `None` if no data is found.
 pub fn render(src: &str) -> Option<String> {
@@ -38,7 +38,7 @@ pub fn render(src: &str) -> Option<String> {
             }
             continue;
         }
-        if let Some(idx) = line.find(':') {
+        if let Some(idx) = line.rfind(':') {
             let (label, value) = line.split_at(idx);
             let label = strip_quotes(label.trim()).to_string();
             let value: f64 = value[1..].trim().parse().unwrap_or(0.0);
@@ -48,7 +48,7 @@ pub fn render(src: &str) -> Option<String> {
             }
         }
     }
-    if rows.is_empty() || total <= 0.0 {
+    if rows.is_empty() || !total.is_finite() || total <= 0.0 {
         return None;
     }
 
@@ -57,16 +57,36 @@ pub fn render(src: &str) -> Option<String> {
     let r = 88.0_f64;
     let swatch = 14.0_f64;
     let gap = 8.0_f64;
-    let row_h = 32.0_f64;
-    let legend_col = 96.0_f64;
+    let legend: Vec<_> = rows
+        .iter()
+        .map(|(label, value)| {
+            let pct = value / total * 100.0;
+            let text = if pct < 10.0 {
+                format!("{label} ({pct:.1}%)")
+            } else {
+                label.clone()
+            };
+            wrap_lines(&text, 22)
+        })
+        .collect();
+    let legend_col = legend
+        .iter()
+        .flatten()
+        .map(|line| approx_text_width(line) * 1.2)
+        .fold(0.0, f64::max);
     let legend_gap = 36.0_f64;
     let top_pad = if title.is_empty() { 12.0 } else { 46.0 };
     let cy = top_pad + r;
     let cx = r + 20.0;
     let legend_x = cx + r + legend_gap;
     let legend_top = cy - r + 8.0;
-    let legend_bottom = legend_top + row_h * rows.len() as f64 + swatch;
-    let w = legend_x + swatch + gap + legend_col + 12.0;
+    let legend_bottom = legend_top
+        + legend
+            .iter()
+            .map(|lines| lines.len() as f64 * 18.0 + 10.0)
+            .sum::<f64>();
+    let w =
+        (legend_x + swatch + gap + legend_col + 12.0).max(approx_text_width(&title) * 1.5 + 24.0);
     let h = legend_bottom.max(cy + r) + 12.0;
 
     let mut out = String::new();
@@ -88,7 +108,7 @@ pub fn render(src: &str) -> Option<String> {
 
     // Draw slices clockwise from 12 o'clock (-π/2).
     let mut angle = -std::f64::consts::FRAC_PI_2;
-    for (i, (label, value)) in rows.iter().enumerate() {
+    for (i, (_, value)) in rows.iter().enumerate() {
         let frac = value / total;
         let sweep = frac * std::f64::consts::TAU;
         let a0 = angle;
@@ -102,19 +122,21 @@ pub fn render(src: &str) -> Option<String> {
         let large_arc = if sweep > std::f64::consts::PI { 1 } else { 0 };
         let color = palette_color(i);
 
-        // Path: M cx,cy L x0,y0 A r,r 0 large 1 x1,y1 Z
-        out.push_str(&format!(
-            "<path d=\"M {cx:.1} {cy:.1} L {x0:.1} {y0:.1} \
+        if rows.len() == 1 {
+            out.push_str(&format!(
+                r#"<circle cx="{cx}" cy="{cy}" r="{r}" fill="{color}"/>"#
+            ));
+        } else {
+            // Path: M cx,cy L x0,y0 A r,r 0 large 1 x1,y1 Z
+            out.push_str(&format!(
+                "<path d=\"M {cx:.1} {cy:.1} L {x0:.1} {y0:.1} \
              A {r:.1} {r:.1} 0 {large_arc} 1 {x1:.1} {y1:.1} Z\" \
              fill=\"{color}\" stroke=\"#fff\" stroke-width=\"1.5\"/>"
-        ));
-
-        // Label placement: inside slice if big enough; otherwise an
-        // outside connector with the label pulled to the edge.
+            ));
+        }
         let mid_a = (a0 + a1) / 2.0;
         let pct = frac * 100.0;
-        let label_text = format!("{} {:.1}%", label, pct);
-        if pct >= 5.0 {
+        if pct >= 10.0 {
             // Inside slice — the legend already names the category, so
             // the slice shows only the percentage. Text is white when
             // the slice is dark, otherwise the body text colour.
@@ -126,44 +148,28 @@ pub fn render(src: &str) -> Option<String> {
                  text-anchor=\"middle\" font-family=\"{FONT_FAMILY}\" fill=\"{text_color}\">{:.0}%</text>",
                 pct
             ));
-        } else {
-            // Outside connector: leader line from arc to a label box.
-            let leader_start = (cx + r * mid_a.cos(), cy + r * mid_a.sin());
-            let side_x = if mid_a.cos() >= 0.0 { 1.0 } else { -1.0 };
-            let elbow_x = cx + side_x * (r + 14.0);
-            let elbow_y = cy + r * mid_a.sin();
-            let label_x = elbow_x + side_x * 6.0;
-            let text_anchor = if side_x > 0.0 { "start" } else { "end" };
-            let text_color = "#24292f";
-            out.push_str(&format!(
-                "<polyline points=\"{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\" \
-                 fill=\"none\" stroke=\"#57606a\" stroke-width=\"1\"/>",
-                leader_start.0, leader_start.1, elbow_x, elbow_y, label_x, elbow_y
-            ));
-            out.push_str(&format!(
-                "<text x=\"{label_x:.1}\" y=\"{:.1}\" font-size=\"11\" \
-                 text-anchor=\"{text_anchor}\" font-family=\"{FONT_FAMILY}\" fill=\"{text_color}\">{}</text>",
-                elbow_y - 4.0,
-                escape_text(&label_text)
-            ));
         }
     }
 
     // Colour-key legend: one swatch + label row per category.
-    for (i, (label, _value)) in rows.iter().enumerate() {
-        let y = legend_top + i as f64 * row_h;
+    let mut y = legend_top;
+    for (i, lines) in legend.iter().enumerate() {
         let color = palette_color(i);
         out.push_str(&format!(
             "<rect x=\"{legend_x:.0}\" y=\"{y:.0}\" width=\"{swatch:.0}\" height=\"{swatch:.0}\" \
              rx=\"3\" fill=\"{color}\" stroke=\"#d0d7de\" stroke-width=\"1\"/>"
         ));
-        out.push_str(&format!(
-            "<text x=\"{:.0}\" y=\"{:.0}\" font-size=\"13\" \
+        for label in lines {
+            out.push_str(&format!(
+                "<text x=\"{:.0}\" y=\"{:.0}\" font-size=\"13\" \
              font-family=\"{FONT_FAMILY}\" fill=\"#24292f\">{}</text>",
-            legend_x + swatch + gap,
-            y + swatch - 3.0,
-            escape_text(label)
-        ));
+                legend_x + swatch + gap,
+                y + swatch - 3.0,
+                escape_text(label)
+            ));
+            y += 18.0;
+        }
+        y += 10.0;
     }
     out.push_str("</svg>");
     Some(out)
@@ -207,6 +213,14 @@ mod tests {
     use super::render;
 
     #[test]
+    fn single_category_fills_the_disc_and_wraps_its_legend() {
+        let out = render(&format!("pie\n\"{}末尾\" : 1", "长".repeat(22))).unwrap();
+        assert!(out.contains("<circle") && out.contains(">100%</text>"));
+        assert!(out.contains(&format!(">{}</text>", "长".repeat(22))));
+        assert!(out.contains(">末尾</text>"));
+    }
+
+    #[test]
     fn renders_pie_with_title() {
         let out =
             render("pie title Pets adopted\n  \"Dogs\" : 386\n  \"Cats\" : 85\n  \"Rats\" : 15")
@@ -225,14 +239,10 @@ mod tests {
     }
 
     #[test]
-    fn small_slices_get_outside_label() {
+    fn small_slice_values_are_in_the_legend() {
         let out = render("pie title Mix\n  \"Big\" : 99\n  \"Tiny\" : 1").expect("render");
-        // The leader polyline only fires for outside labels — the
-        // small-slice branch should produce one.
-        assert!(
-            out.contains("<polyline"),
-            "expected leader for tiny slice: {out}"
-        );
+        assert!(out.contains("Tiny (1.0%)"));
+        assert!(!out.contains("<polyline"));
     }
 
     #[test]

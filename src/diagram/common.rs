@@ -55,17 +55,22 @@ pub fn wrap_lines(s: &str, max: usize) -> Vec<String> {
     // Split on ASCII spaces; CJK / Cyrillic runs through unchanged.
     for word in s.split_whitespace() {
         let wlen = word.chars().count();
-        if cur_len == 0 {
-            current.push_str(word);
-            cur_len = wlen;
-        } else if cur_len + 1 + wlen <= max {
-            current.push(' ');
-            current.push_str(word);
-            cur_len += 1 + wlen;
-        } else {
-            lines.push(std::mem::take(&mut current));
-            current.push_str(word);
-            cur_len = wlen;
+        if cur_len > 0 {
+            if cur_len + 1 + wlen > max {
+                lines.push(std::mem::take(&mut current));
+                cur_len = 0;
+            } else {
+                current.push(' ');
+                cur_len += 1;
+            }
+        }
+        for c in word.chars() {
+            if cur_len == max {
+                lines.push(std::mem::take(&mut current));
+                cur_len = 0;
+            }
+            current.push(c);
+            cur_len += 1;
         }
     }
     if !current.is_empty() {
@@ -180,7 +185,10 @@ pub fn approx_text_width(text: &str) -> f64 {
 /// Default node box size that fits `label` comfortably — width adapts
 /// to text length, height adapts to wrapped-line count.
 pub fn fit_node(label: &str) -> (f64, f64) {
-    let max_chars = 14;
+    fit_wrapped_node(label, 14)
+}
+
+pub(crate) fn fit_wrapped_node(label: &str, max_chars: usize) -> (f64, f64) {
     let lines = wrap_lines(label, max_chars);
     let max_w = lines
         .iter()
@@ -247,8 +255,8 @@ pub fn shape_path(shape: u8, x: f64, y: f64, w: f64, h: f64) -> String {
 /// Hex stroke colour catalogue. Used by [`pie`], [`gantt`], and
 /// [`class`] for deterministic, accessible colours.
 pub const PALETTE: &[&str] = &[
-    "#5b8def", "#f5a623", "#7ed321", "#bd10e0", "#ff6b6b", "#4ecdc4", "#f7d046", "#9b59b6",
-    "#1abc9c", "#e67e22",
+    "#b8d4f4", "#f2cf98", "#a8d7c7", "#cbbde5", "#eab5ab", "#a8d8df", "#e8d998", "#cbbcd4",
+    "#b9d3ad", "#e2c0a7",
 ];
 
 /// Pick a colour from [`PALETTE`] by index (wraps).

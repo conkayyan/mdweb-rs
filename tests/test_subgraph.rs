@@ -78,7 +78,12 @@ fn subgraph_label_renders_inside_box() {
     // the <circle> tag — appending them after `/>` would orphan them
     // as text content and leave the circle without colour.
     assert!(
-        svg.contains("<circle ") && svg.contains("fill=\"#7ed321\""),
+        svg.split_once("<circle ")
+            .and_then(|(_, tail)| tail.split_once("/>"))
+            .is_some_and(|(attrs, _)| attrs.contains(&format!(
+                "fill=\"{}\"",
+                mdweb::diagram::common::palette_color(2)
+            ))),
         "circle must have fill attribute inline: {svg}"
     );
     // The label inside `C((渲染))` is `渲染` (not `渲染)`) — the

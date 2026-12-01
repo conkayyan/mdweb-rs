@@ -901,7 +901,7 @@ impl Env {
                 }
                 Some('p') => {
                     if s.eat_str("plot") {
-                        let o = self.options(s);
+                        let o = Self::options_from(s, opts);
                         let new = self.parse_plot(s, &o);
                         if !new.is_empty() {
                             if let Some(p) = self.append_plot(&mut ops, new) {
@@ -1020,6 +1020,7 @@ impl Env {
         }
         let mut out = Vec::new();
         let mut vars = self.vars.clone();
+        let mut start_segment = true;
         for i in 0..=samples {
             let t = i as f64 / samples as f64;
             let x = domain.0 + (domain.1 - domain.0) * t;
@@ -1028,12 +1029,17 @@ impl Env {
             let y = eval(&parts[1], &vars);
             if let (Some(x), Some(y)) = (x_v, y) {
                 let p = (cm_to_em(x), cm_to_em(y));
-                if i == 0 {
-                    out.push(PathOp::Move(p));
-                } else {
-                    out.push(PathOp::Line(p));
+                if p.0.is_finite() && p.1.is_finite() {
+                    out.push(if start_segment {
+                        PathOp::Move(p)
+                    } else {
+                        PathOp::Line(p)
+                    });
+                    start_segment = false;
+                    continue;
                 }
             }
+            start_segment = true;
         }
         out
     }
@@ -1240,6 +1246,26 @@ mod tests {
 \draw[color=blue] plot (\x,{sin(\x r)}) node[right] {$y=\sin x$};
 \draw[gray, dotted] (0,0) grid (3.5,2);
 \end{tikzpicture}";
+
+    #[test]
+    fn plot_restarts_after_an_undefined_sample() {
+        for (expr, segments) in [("1/\\x", 2), ("\\x", 1), ("sqrt(\\x)", 1)] {
+            let source = format!(
+                r"\begin{{tikzpicture}}\draw plot[domain=-1:1,samples=4] (\x,{{{expr}}});\end{{tikzpicture}}"
+            );
+            let canvas = super::render(&source).unwrap();
+            let super::Item::Path { ops, .. } = &canvas.items[0] else {
+                panic!("expected path")
+            };
+            assert!(matches!(ops[0], super::PathOp::Move(_)));
+            assert_eq!(
+                ops.iter()
+                    .filter(|op| matches!(op, super::PathOp::Move(_)))
+                    .count(),
+                segments
+            );
+        }
+    }
 
     #[test]
     fn triangle_renders() {

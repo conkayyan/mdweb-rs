@@ -33,7 +33,7 @@
 //!
 //! Returns `None` when no nodes are found.
 
-use super::common::{approx_text_width, escape_text, fit_node, FONT_FAMILY};
+use super::common::{approx_text_width, escape_text, FONT_FAMILY};
 use std::collections::HashMap;
 
 /// Gap between successive layers along the rank axis (y for TB, x for
@@ -298,7 +298,9 @@ fn flush_statement(
     if !id.is_empty() {
         ensure_node(nodes, idx, &id);
         if !label.is_empty() {
-            nodes[*idx.get(&id).unwrap()].label = label;
+            let node = &mut nodes[idx[&id]];
+            node.w = dot_width(&label);
+            node.label = label;
         }
     }
 }
@@ -364,13 +366,18 @@ fn read_attr(s: &str, key: &str) -> String {
     String::new()
 }
 
+fn dot_width(label: &str) -> f64 {
+    (approx_text_width(label) * 16.0 / 12.0 + 24.0).max(70.0)
+}
+
 fn ensure_node(nodes: &mut Vec<Node>, idx: &mut HashMap<String, usize>, id: &str) -> usize {
     if let Some(&i) = idx.get(id) {
         return i;
     }
     let i = nodes.len();
     let label = id.to_string();
-    let (w, h) = fit_node(&label);
+    let w = dot_width(&label);
+    let h = 36.0;
     nodes.push(Node {
         id: id.to_string(),
         label,

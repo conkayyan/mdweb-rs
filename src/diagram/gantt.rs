@@ -20,7 +20,7 @@
 //!
 //! Returns `None` when no tasks are found.
 
-use super::common::{approx_text_width, escape_text, palette_color, FONT_FAMILY};
+use super::common::{approx_text_width, escape_text, palette_color, wrap_lines, FONT_FAMILY};
 
 /// Render a Mermaid gantt source to SVG. `None` if no tasks are found.
 pub fn render(src: &str) -> Option<String> {
@@ -129,12 +129,27 @@ pub fn render(src: &str) -> Option<String> {
         }
     }
 
-    let pad_x = 150.0_f64; // left gutter for task labels
+    let task_lines: Vec<Vec<_>> = sections
+        .iter()
+        .map(|sec| {
+            sec.tasks
+                .iter()
+                .map(|task| wrap_lines(&task.label, 22))
+                .collect()
+        })
+        .collect();
+    let pad_x = task_lines
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|line| approx_text_width(line) * 1.2 + 24.0)
+        .fold(80.0, f64::max);
     let pad_right = 56.0_f64;
     let date_band = 22.0_f64; // height of the top date-header row
     let grid_top = if title.is_empty() { 20.0 } else { 40.0 };
     let axis_label_y = grid_top + 16.0;
     let row_h = 34.0_f64;
+    let label_line_h = 20.0;
     let bar_h = 20.0_f64;
     let section_gap = 22.0_f64;
     // Compute date range.
@@ -172,15 +187,24 @@ pub fn render(src: &str) -> Option<String> {
     // bar row per task, with air around each section (including a
     // trailing one for bottom breathing room).
     let mut total_h = date_band;
-    for sec in &sections {
+    for (sec, labels) in sections.iter().zip(&task_lines) {
         if !sec.name.is_empty() {
             total_h += 22.0;
         }
-        total_h += sec.tasks.len() as f64 * row_h;
+        total_h += labels
+            .iter()
+            .map(|lines| row_h + (lines.len() - 1) as f64 * label_line_h)
+            .sum::<f64>();
         total_h += section_gap;
     }
 
-    let w = pad_x + chart_w + pad_right;
+    let section_width = sections
+        .iter()
+        .map(|sec| approx_text_width(&sec.name) * 1.3 + 24.0)
+        .fold(0.0, f64::max);
+    let w = (pad_x + chart_w + pad_right)
+        .max(section_width)
+        .max(approx_text_width(&title) * 1.6 + 24.0);
     let h = grid_top + total_h + 24.0;
     let chart_bottom = grid_top + total_h;
 
@@ -263,14 +287,18 @@ pub fn render(src: &str) -> Option<String> {
             row_y += 22.0;
         }
         for (ti, t) in sec.tasks.iter().enumerate() {
-            let bar_top = row_y + 7.0;
-            let label_baseline = row_y + 17.0;
-            // Left column label.
-            out.push_str(&format!(
-                "<text x=\"8\" y=\"{label_baseline:.0}\" font-size=\"13\" \
+            let lines = &task_lines[si][ti];
+            let extra = (lines.len() - 1) as f64 * label_line_h;
+            let bar_top = row_y + 7.0 + extra / 2.0;
+            for (i, line) in lines.iter().enumerate() {
+                let label_baseline = row_y + 20.0 + i as f64 * label_line_h;
+                // Left column label.
+                out.push_str(&format!(
+                    "<text x=\"8\" y=\"{label_baseline:.0}\" font-size=\"13\" \
                  font-family=\"{FONT_FAMILY}\" fill=\"#24292f\">{}</text>",
-                escape_text(&t.label)
-            ));
+                    escape_text(line)
+                ));
+            }
             if let Some(start) = t.start_date {
                 let x1 = pad_x + (start - min_date) as f64 * days_per_px;
                 let x2 = pad_x + (start - min_date + t.duration_days) as f64 * days_per_px;
@@ -294,10 +322,11 @@ pub fn render(src: &str) -> Option<String> {
                 }
                 // In-bar "name (Nd)" when it fits.
                 let inner = format!("{} ({}d)", t.label, t.duration_days);
-                if approx_text_width(&inner) <= bar_w - 14.0 {
+                if approx_text_width(&inner) * 1.2 <= bar_w - 14.0 {
+                    let text_color = if t.critical { "#fff" } else { "#24292f" };
                     out.push_str(&format!(
                         "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"13\" font-weight=\"600\" \
-                         text-anchor=\"middle\" font-family=\"{FONT_FAMILY}\" fill=\"#ffffff\">{}</text>",
+                         text-anchor=\"middle\" font-family=\"{FONT_FAMILY}\" fill=\"{text_color}\">{}</text>",
                         x1 + bar_w / 2.0,
                         bar_top + bar_h / 2.0 + 4.0,
                         escape_text(&inner)
@@ -309,7 +338,7 @@ pub fn render(src: &str) -> Option<String> {
                     cy: bar_top + bar_h / 2.0,
                 });
             }
-            row_y += row_h;
+            row_y += row_h + extra;
         }
         row_y += section_gap;
     }
@@ -417,7 +446,11 @@ fn parse_task(line: &str, _fmt: DateFormat) -> Option<ParsedTask> {
         label = lab.trim().to_string();
         let mut parts = rest.split(',').map(str::trim);
         let first = parts.next().unwrap_or("");
-        if !first.is_empty() && !looks_like_date(first) && first != "after" {
+        if !first.is_empty()
+            && !looks_like_date(first)
+            && first != "after"
+            && !first.starts_with("after ")
+        {
             id = Some(first.to_string());
             if let Some(s) = parts.next() {
                 parse_start_or_after(s, &mut start_date, &mut after);
@@ -576,6 +609,13 @@ mod tests {
     }
 
     #[test]
+    fn unnamed_successor_keeps_its_dependency() {
+        let svg =
+            render("gantt\nsection S\nReview :r, 2026-05-04, 3d\nPublish :after r, 1d").unwrap();
+        assert!(svg.contains("marker-end=\"url(#gantt-arrow-"));
+    }
+
+    #[test]
     fn duration_units() {
         assert_eq!(parse_duration("7d"), 7);
         assert_eq!(parse_duration("2w"), 14);
@@ -619,7 +659,7 @@ mod tests {
     fn single_section_gantt_uses_section_colour() {
         let out = render("gantt\n  section S\n  T1 :a1, 2024-01-01, 30d\n").expect("render");
         assert!(
-            out.contains("#5b8def"),
+            out.contains(super::palette_color(0)),
             "first palette colour for first section"
         );
     }

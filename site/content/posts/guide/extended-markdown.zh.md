@@ -92,9 +92,23 @@ digraph G {
 }
 ```
 
+下面的甘特图中，发布任务在示例与译文核对完成后开始：
+
+```mermaid
+gantt
+    dateFormat YYYY-MM-DD
+    section 发布安排
+    核对文档中所有绘图示例及其对应的中英文说明 :review, 2026-05-04, 3d
+    发布 :after review, 1d
+```
+
 mdweb 原生不认识的语法（如 Mermaid 的 `sequenceDiagram`、
 `stateDiagram-v2`、`journey`，PlantUML 的 `sequence` / `activity` 等）
 会自动退化为代码块，调试时不会破坏页面。
+
+宽图在窄屏上可以在正文内横向滚动。饼图的小扇区占比显示在图例中，较长的任务名与类别名会换行。支持 Mermaid 的 `graph LR` 和无向 DOT 图（`graph { A -- B }` 或 `strict graph`）。
+
+展示围栏语法源码时，请使用更长的外围栏。结束围栏的标记后只能有空白字符。
 
 ## Markdown 表格
 

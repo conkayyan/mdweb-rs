@@ -399,7 +399,7 @@ span.nav-link,
   margin: 0 auto;
   padding: 24px 16px;
   display: grid;
-  grid-template-columns: var(--sidebar-w) 1fr;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   gap: 32px;
 }
 
@@ -407,7 +407,7 @@ span.nav-link,
 .main { order: 2; min-width: 0; }
 
 @media (max-width: 760px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   .sidebar { order: 2; }
   .main { order: 1; }
 }
@@ -893,25 +893,26 @@ a.tag-link:visited {
 .post-content .math {
   margin: 1.2em 0;
   overflow-x: auto;
-  overflow-y: clip;
+  padding-block: .25em;
   text-align: center;
   line-height: 1.4;
 }
 .post-content .math svg {
+  overflow: visible;
   display: inline-block;
   max-width: 100%;
   height: auto;
 }
-.post-content .drawing {
-  display: block;
-  margin: 1.2em auto;
-  text-align: center;
+.post-content :is(.drawing, .mermaid, .pie, .gantt, .dot, .class-diagram, .plantuml) {
+  margin: 1.25em 0;
+  padding: 0.5rem 0;
   overflow-x: auto;
 }
-.post-content .drawing svg {
+.post-content :is(.drawing, .mermaid, .pie, .gantt, .dot, .class-diagram, .plantuml) > svg {
   display: block;
-  margin: 0 auto;
-  max-width: 100%;
+  margin-inline: auto;
+  /* Preserve the renderer's readable natural size inside the scroll area. */
+  max-width: none !important;
   height: auto;
 }
 .post-content math {

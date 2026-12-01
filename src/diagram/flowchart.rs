@@ -16,7 +16,15 @@
 
 use std::collections::HashMap;
 
-use super::common::{approx_text_width, escape_text, fit_node, palette_color, shape_path};
+use super::common::{approx_text_width, escape_text, fit_wrapped_node, palette_color, shape_path};
+
+fn wrap_limit(shape: u8) -> usize {
+    if matches!(shape, 2 | 3) {
+        9
+    } else {
+        14
+    }
+}
 
 /// Render a Mermaid flowchart source to SVG. `None` if no nodes are found.
 pub fn render(src: &str) -> Option<String> {
@@ -83,7 +91,10 @@ struct EdgeParts {
     label: Option<String>,
 }
 
+type Bounds = (f64, f64, f64, f64);
+
 struct Sub {
+    parent: Option<usize>,
     name: String,
     nodes: Vec<usize>,
 }
@@ -171,6 +182,7 @@ impl Diagram {
             }
             if let Some(rest) = line.strip_prefix("subgraph") {
                 d.subs.push(Sub {
+                    parent: sub_stack.last().copied(),
                     name: rest.trim().to_string(),
                     nodes: Vec::new(),
                 });
@@ -206,13 +218,14 @@ impl Diagram {
         }
         let i = self.nodes.len();
         let label = if label.is_empty() { id.clone() } else { label };
-        let (w, h) = fit_node(&label);
-        // Apply a slightly larger default for non-rectangle shapes (which
-        // need breathing room around their visual silhouette).
-        let pad = match shape {
-            2 => 24.0, // circle
-            3 => 24.0, // diamond
-            _ => 0.0,
+        let (w, h) = fit_wrapped_node(&label, wrap_limit(shape));
+        let (w, h) = match shape {
+            2 => {
+                let diameter = w.hypot(h);
+                (diameter, diameter)
+            }
+            3 => (w * 2.0, h * 2.0),
+            _ => (w, h),
         };
         self.nodes.push(Node {
             label,
@@ -221,8 +234,8 @@ impl Diagram {
             x_pos: 0.0,
             bias: 0.0,
             fill: palette_color(i).to_string(),
-            w: w + pad,
-            h: h + pad,
+            w,
+            h,
         });
         self.idx.insert(id, i);
         if let Some(&cup) = subs.last() {
@@ -1147,7 +1160,7 @@ impl Diagram {
     /// disc. Mirrors the formula in `shape_path` for shape 2 so the
     /// anchors line up with what the SVG draws.
     fn circle_r(n: &Node) -> f64 {
-        (n.h / 2.0).min(n.w / 2.0) + 6.0
+        n.w / 2.0
     }
 
     fn pos_of(&self, n: &Node) -> (f64, f64) {
@@ -1447,26 +1460,19 @@ impl Diagram {
     fn to_svg(&self) -> String {
         let (mw, mh) = self.dimensions();
         let mut out = String::new();
-        // Subgraph labels are rendered INSIDE the box (baseline at
-        // y0 + 14) — they don't extend above y=0 any more, so no
-        // viewBox upward expansion is needed. We still widen the
-        // right edge if the label is wider than the box would allow,
-        // since the text starts at `x0` with no anchor centering.
-        let vb_x = 0.0_f64;
-        let vb_y = 0.0_f64;
-        let mut vb_w = mw;
-        let vb_h = mh;
-        for sub in &self.subs {
-            if sub.nodes.is_empty() {
-                continue;
-            }
-            let (x0, _y0, _x1, _y1) = self.sub_bbox(sub);
-            let label_w = approx_text_width(&sub.name);
-            let right = x0 + label_w + 4.0;
-            if right > vb_w {
-                vb_w = right;
-            }
+        let bounds = self.sub_bounds();
+        let mut vb_x = 0.0_f64;
+        let mut vb_y = 0.0_f64;
+        let mut right = mw;
+        let mut bottom = mh;
+        for &(x0, y0, x1, y1) in bounds.iter().flatten() {
+            vb_x = vb_x.min((x0 - 2.0).floor());
+            vb_y = vb_y.min((y0 - 2.0).floor());
+            right = right.max((x1 + 2.0).ceil());
+            bottom = bottom.max((y1 + 2.0).ceil());
         }
+        let vb_w = right - vb_x;
+        let vb_h = bottom - vb_y;
         // Set explicit width/height equal to viewBox so the SVG renders
         // at its natural CSS-pixel size instead of being stretched to
         // fill the parent container (which made the diagram look huge
@@ -1480,8 +1486,10 @@ impl Diagram {
              style=\"max-width:100%;height:auto;\" \
              role=\"img\" aria-label=\"flowchart diagram\">"
         ));
-        for sub in &self.subs {
-            let (x0, y0, x1, y1) = self.sub_bbox(sub);
+        for (sub, bounds) in self.subs.iter().zip(&bounds) {
+            let Some((x0, y0, x1, y1)) = *bounds else {
+                continue;
+            };
             out.push_str(&format!(
                 "<rect x=\"{x0:.0}\" y=\"{y0:.0}\" width=\"{:.0}\" height=\"{:.0}\" rx=\"8\" \
                  fill=\"#f6f8fa\" stroke=\"#d0d7de\" stroke-dasharray=\"5 3\"/>",
@@ -1511,7 +1519,7 @@ impl Diagram {
             .edges
             .iter()
             .enumerate()
-            .map(|(ei, e)| self.edge_svg(e, ei))
+            .map(|(ei, e)| self.edge_svg(e, ei, &bounds))
             .collect();
         for p in &edge_parts {
             out.push_str(&p.line);
@@ -1578,12 +1586,7 @@ impl Diagram {
         let cx = x + n.w / 2.0;
         let cy = y + n.h / 2.0;
         // Multi-line labels need <tspan> rows — SVG <text> ignores \n.
-        let max_chars = match n.shape {
-            // diamond/circle have less horizontal room; cut sooner.
-            2 | 3 => 9,
-            _ => 14,
-        };
-        let lines = super::common::wrap_lines(&n.label, max_chars);
+        let lines = super::common::wrap_lines(&n.label, wrap_limit(n.shape));
         let line_h = 14.0_f64;
         // Centre the wrapped block on the box: baseline of the first
         // line sits above `cy`, each subsequent line is one line_h
@@ -1619,7 +1622,7 @@ impl Diagram {
             // `n.fill`). Emit the circle inline instead.
             let cx = x + n.w / 2.0;
             let cy = y + n.h / 2.0;
-            let r = (n.h / 2.0).min(n.w / 2.0) + 6.0;
+            let r = Self::circle_r(n);
             s.push_str(&format!(
                 "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{}\" \
                  stroke=\"#24292f\" stroke-width=\"1.5\"/>",
@@ -1639,7 +1642,7 @@ impl Diagram {
         s
     }
 
-    fn edge_svg(&self, e: &Edge, edge_idx: usize) -> EdgeParts {
+    fn edge_svg(&self, e: &Edge, edge_idx: usize, bounds: &[Option<Bounds>]) -> EdgeParts {
         let from = &self.nodes[e.from];
         let to = &self.nodes[e.to];
         let (x1, y1) = self.pos_of(from);
@@ -1898,8 +1901,11 @@ impl Diagram {
             // Then clamp the center to stay inside the source→target
             // span so the line and arrowhead stay visible on both
             // sides of the label.
-            for sub in &self.subs {
-                let (bx0, by0, bx1, by1) = self.sub_bbox(sub);
+            for &(bx0, by0, bx1, by1) in bounds.iter().flatten() {
+                let inside = |x, y| x >= bx0 && x <= bx1 && y >= by0 && y <= by1;
+                if inside(sx, sy) == inside(ex, ey) {
+                    continue;
+                }
                 let lx = tx - bw / 2.0;
                 let rx = tx + bw / 2.0;
                 let ly = ty;
@@ -1961,40 +1967,41 @@ impl Diagram {
         }
     }
 
-    fn sub_bbox(&self, sub: &Sub) -> (f64, f64, f64, f64) {
-        let mut min_x = f64::INFINITY;
-        let mut min_y = f64::INFINITY;
-        let mut max_x = f64::NEG_INFINITY;
-        let mut max_y = f64::NEG_INFINITY;
-        for &ni in &sub.nodes {
-            let (x, y) = self.pos_of(&self.nodes[ni]);
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x + self.nodes[ni].w);
-            max_y = max_y.max(y + self.nodes[ni].h);
+    fn sub_bounds(&self) -> Vec<Option<Bounds>> {
+        fn include(bounds: &mut Option<Bounds>, rect: Bounds) {
+            *bounds = Some(match *bounds {
+                Some((l, t, r, b)) => (l.min(rect.0), t.min(rect.1), r.max(rect.2), b.max(rect.3)),
+                None => rect,
+            });
         }
-        if min_x.is_infinite() {
-            return (0.0, 0.0, 0.0, 0.0);
+        let mut bounds = vec![None; self.subs.len()];
+        // Children are declared after parents. Finish their labelled frames
+        // first, then include the complete frame in the parent.
+        for (i, sub) in self.subs.iter().enumerate().rev() {
+            for &ni in &sub.nodes {
+                let node = &self.nodes[ni];
+                let (x, y) = self.pos_of(node);
+                include(&mut bounds[i], (x, y, x + node.w, y + node.h));
+            }
+            let Some((left, mut top, right, mut bottom)) = bounds[i] else {
+                continue;
+            };
+            if self.subs.len() == 1 && matches!(self.dir, Dir::Lr | Dir::Rl) {
+                for n in &self.nodes {
+                    let (_, y) = self.pos_of(n);
+                    top = top.min(y);
+                    bottom = bottom.max(y + n.h);
+                }
+            }
+            let cx = (left + right) / 2.0;
+            let half = ((right - left) / 2.0 + 20.0).max(approx_text_width(&sub.name) * 0.6 + 8.0);
+            let frame = (cx - half, top - 24.0, cx + half, bottom + 24.0);
+            bounds[i] = Some(frame);
+            if let Some(parent) = sub.parent {
+                include(&mut bounds[parent], frame);
+            }
         }
-        // For the vertical extent, scan the WHOLE diagram (not just
-        // the contained nodes) so the box stays vertically centred
-        // when the subgraph wraps only a subset of columns — e.g.
-        // an LR layout where C and D sit outside the subgraph. The
-        // contained nodes' own band centres around y=90, so using
-        // their extent alone happens to centre too, but a band that
-        // shifts (e.g. with a third contained node) would float
-        // off-axis. Anchoring to the diagram centre makes this
-        // robust.
-        let mut dmin_y = f64::INFINITY;
-        let mut dmax_y = f64::NEG_INFINITY;
-        for n in &self.nodes {
-            let (_, y) = self.pos_of(n);
-            dmin_y = dmin_y.min(y);
-            dmax_y = dmax_y.max(y + n.h);
-        }
-        let pad_x = 20.0;
-        let pad_y = 4.0;
-        (min_x - pad_x, dmin_y - pad_y, max_x + pad_x, dmax_y + pad_y)
+        bounds
     }
 }
 
@@ -2317,6 +2324,19 @@ fn is_ident(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::render;
+
+    #[test]
+    fn nested_frames_include_child_titles() {
+        let mut graph = super::Diagram::parse(
+            "flowchart LR\nsubgraph Outer\nsubgraph Inner\nA --> B\nend\nend",
+        );
+        graph.layout();
+        let frames = graph.sub_bounds();
+        let outer = frames[0].unwrap();
+        let inner = frames[1].unwrap();
+        assert!(outer.0 < inner.0 && outer.1 + 20.0 <= inner.1);
+        assert!(outer.2 > inner.2 && outer.3 > inner.3);
+    }
 
     #[test]
     fn renders_flowchart_td() {
