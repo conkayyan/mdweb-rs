@@ -10,7 +10,7 @@
 - Use English as the primary language for development, including code comments, documentation, and commit messages.
 - Use an unsuffixed filename for English Markdown (for example, `README.md`). For other languages, place the language code immediately before `.md` (for example, `README.zh.md`). Preserve this convention when editing or adding files.
 - Add non-English Markdown files only when the user explicitly requests them.
-- For every change, update the affected documentation in the same branch, including existing translations of the affected sections.
+- For every change, review the related documentation and update it in the same branch to reflect the change. Correct any outdated or inaccurate information you find during that review, and keep existing translations of the updated sections in sync.
 
 ## Dependencies
 
