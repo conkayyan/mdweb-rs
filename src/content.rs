@@ -267,6 +267,8 @@ pub struct Site {
     pub languages: Vec<String>,
     pub default_lang: String,
     pub theme: String,
+    /// Directory selected for templates and their static assets.
+    pub(crate) template_dir: PathBuf,
     pub tree: Vec<Category>,
     pub articles: Vec<Article>,
     /// Per-language tag index: language → sorted list of `Tag`s (each with
@@ -356,8 +358,17 @@ impl Site {
         } else {
             config.theme.clone()
         };
-        let (engine, engine_embedded) =
-            load_engine(&config, &doc_root, &theme_name, template_override)?;
+        let explicit_template = template_override.is_some();
+        let template_dir = template_override
+            .unwrap_or_else(|| doc_root.join("template").join(&theme_name));
+        let mut engine = Engine::new();
+        load_embedded(&mut engine)?;
+        let engine_embedded = !explicit_template && !template_dir.is_dir();
+        if !engine_embedded {
+            load_dir_templates(&mut engine, &template_dir)?;
+        } else if theme_name != "default" {
+            eprintln!("warning: template/{theme_name} not found; using the built-in default");
+        }
 
         let mut list: Vec<(String, PathBuf)> = Vec::new();
         walk_doc(&doc_root, &doc_root, &mut list);
@@ -606,7 +617,8 @@ impl Site {
             doc_root,
             languages,
             default_lang,
-            theme: theme_name.to_string(),
+            theme: theme_name,
+            template_dir,
             tree,
             articles,
             tags,
@@ -1143,39 +1155,6 @@ pub(crate) fn category_tree_value(cats: &[Category], lang: &str, current_url: &s
         out.push(Value::Map(m));
     }
     Value::Arr(out)
-}
-
-fn load_engine(
-    _config: &Config,
-    doc_root: &Path,
-    theme_name: &str,
-    override_dir: Option<PathBuf>,
-) -> Result<(Engine, bool), String> {
-    let mut engine = Engine::new();
-    // Returns (whether the engine ended up with embedded defaults only).
-    let embedded = if let Some(dir) = override_dir {
-        // --template override: load embedded first so any partials the user
-        // doesn't ship still resolve; user templates override on top.
-        load_embedded(&mut engine)?;
-        load_dir_templates(&mut engine, &dir)?;
-        false
-    } else {
-        let theme_dir = doc_root.join("template").join(theme_name);
-        if theme_dir.is_dir() {
-            load_embedded(&mut engine)?;
-            load_dir_templates(&mut engine, &theme_dir)?;
-            false
-        } else if theme_name == "default" {
-            load_embedded(&mut engine)?;
-            true
-        } else {
-            eprintln!("warning: template/{theme_name} not found; using the built-in default");
-            load_embedded(&mut engine)?;
-            true
-        }
-    };
-
-    Ok((engine, embedded))
 }
 
 fn load_embedded(engine: &mut Engine) -> Result<(), String> {

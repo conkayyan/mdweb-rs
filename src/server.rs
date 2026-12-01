@@ -171,8 +171,7 @@ fn route(site: &Arc<Site>, path: &str, query: &str) -> Result<Response, String> 
     let segs = path_segments(path);
     let routes = &site.config.routes;
 
-    // Static assets: doc `template/<theme>/static/<rel>` then embedded theme
-    // defaults.
+    // Static assets from the selected template directory.
     if !segs.is_empty() && segs[0] == routes.static_dir {
         if segs.len() > 1 {
             let rest = segs[1..].join("/");
@@ -336,14 +335,7 @@ fn route(site: &Arc<Site>, path: &str, query: &str) -> Result<Response, String> 
 }
 
 fn serve_static(site: &Arc<Site>, rel: &str) -> Option<Vec<u8>> {
-    // Files live in `template/<theme>/static/` on disk regardless of the
-    // configured URL prefix; only the route changes.
-    let theme = if site.theme.is_empty() {
-        "default"
-    } else {
-        site.theme.as_str()
-    };
-    let dir = site.doc_root.join("template").join(theme).join("static");
+    let dir = site.template_dir.join("static");
     // `contained` rejects `..`, `.`, empty and absolute segments and, after
     // canonicalizing both paths, refuses anything that resolves outside
     // `dir` — so `/static/../../../site.toml` cannot escape the static
@@ -583,6 +575,26 @@ mod tests {
 
     fn body_of(resp: Result<Response, String>) -> String {
         String::from_utf8(resp.expect("ok response").body).unwrap()
+    }
+
+    #[test]
+    fn template_override_selects_html_and_assets_together() {
+        let dir = tempdir("template-override");
+        let site_dir = dir.join("site");
+        let override_dir = dir.join("preview");
+        write(&site_dir, "site.toml", "theme = \"configured\"\n[routes]\nstatic = \"assets\"");
+        write(&site_dir, "template/configured/static/style.css", "configured css");
+        write(&site_dir, "template/configured/static/other.svg", "<svg/>");
+        write(&override_dir, "index.html", "preview home");
+        write(&override_dir, "static/style.css", "preview css");
+        write(&override_dir, "static/img/hero.svg", "<svg/>");
+
+        let site = Arc::new(Site::build(&site_dir, Some(override_dir)).unwrap());
+        assert_eq!(body_of(route(&site, "/", "")), "preview home");
+        assert_eq!(body_of(route(&site, "/assets/style.css", "")), "preview css");
+        assert_eq!(body_of(route(&site, "/assets/img/hero.svg", "")), "<svg/>");
+        assert!(route(&site, "/assets/other.svg", "").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

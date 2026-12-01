@@ -628,6 +628,13 @@ aliases = ["about-us", "contact"]
 顶层设置 `theme = "prism"`。已有站点可先将仓库里的 `site/template/prism/`
 复制到站点的 `template/` 目录。
 
+在仓库根目录运行以下命令即可预览 Prism。`--template` 优先于 `site.toml`，
+HTML 模板和 `static/` 下的资源均从命令行指定的目录加载。
+
+```sh
+cargo run -- run site --template site/template/prism
+```
+
 首屏展示当前语言的站点名称与描述，按钮跳转到下方第一个有内容的区块。
 图文卡片取自一级页面栏目，介绍区展示 `content/_index.md` 或其译文，最新内容
 取自已发布的文章。翻页后仅展示文章列表。替换 `template/prism/static/workbench.svg`

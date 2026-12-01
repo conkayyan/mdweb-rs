@@ -676,6 +676,13 @@ in `site.toml` (or leave it unset / empty to use the built-in `default`).
 set the top-level `theme = "prism"` in `site.toml`. For an existing site,
 copy `site/template/prism/` from this repository into its `template/` directory first.
 
+From the repository root, preview Prism with the command below. `--template` overrides
+`site.toml` for both HTML templates and files in the selected directory’s `static/` folder.
+
+```sh
+cargo run -- run site --template site/template/prism
+```
+
 Prism uses the current language’s site name and description for the hero.
 The button jumps to the first available section. Top-level page entries supply
 the illustrated cards, `content/_index.md` (or its translation) supplies the
