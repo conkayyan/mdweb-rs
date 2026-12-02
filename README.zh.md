@@ -29,8 +29,8 @@ press Ctrl-C to stop
   `side`、`inject` 片段；
   `inject` 插槽天然适合放置统计/分析 JS 代码。
 - **内置统计工具** — 在 `site.toml` 中设置 `[analytics.google]` 或
-  `[analytics.baidu]`，填入非空的 `id` 即可自动注入 Google Analytics
-  （`gtag.js`）或百度统计脚本到页面 `<head>`，无需修改模板。
+  `[analytics.baidu]`，填入非空的 `id` 即可自动注入 Google Analytics 4、
+  Google Tag Manager 或百度统计脚本到页面 `<head>`，无需修改模板。
 - **可配置元信息** — 站点全局配置通过 `site.toml`，文章元信息通过 frontmatter。
   模板 + 参数模式，方便 DIY 定制。
 - **多语言支持** — 一个站点多种语言，通过文件名后缀识别，例如 `hello.zh.md`。
@@ -396,7 +396,7 @@ tag_cloud_limit = 0   # 侧边栏标签云最多显示几个标签；0 = 全部�
 # 脚本会自动注入到页面 <head>，且排在 `template/<theme>/layout/inject.html`
 # 内容之前。
 #
-# [analytics.google]            # Google Analytics 4 (gtag.js)
+# [analytics.google]            # G-… → Google Analytics 4 / GTM-… → Google Tag Manager
 # id = "G-XXXXXXXXXX"
 #
 # [analytics.baidu]             # 百度统计

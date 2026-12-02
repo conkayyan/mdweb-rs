@@ -1840,6 +1840,27 @@ id = "G-TESTID42"
 }
 
 #[test]
+fn analytics_gtm_injects_container() {
+    let dir = tempdir("an-gtm");
+    write(
+        &dir,
+        "site.toml",
+        r#"[analytics.google]
+id = " GTM-TEST42 "
+"#,
+    );
+    write(&dir, "content/_index.md", "---\n---\nbody\n");
+    let site = Site::build(&dir, None).expect("build");
+    let html = mdweb::render::render_home(&site, "en", 1).expect("render");
+    let (head, _) = html.split_once("</head>").expect("head");
+    let (init, _) = head
+        .split_once("googletagmanager.com/gtm.js?id=GTM-TEST42")
+        .expect("GTM loader");
+    assert!(init.contains("event: 'gtm.js'"));
+    assert!(!html.contains("googletagmanager.com/gtag/js"));
+}
+
+#[test]
 fn analytics_baidu_injects_snippet() {
     let dir = tempdir("an-baidu");
     write(

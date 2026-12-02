@@ -65,6 +65,7 @@ disable pagination. `show_tag_cloud` toggles the sidebar tag widget.
 ## Analytics and security
 
 Set an `id` under `[analytics.google]` or `[analytics.baidu]` to inject
-the matching tracker into the `<head>`. Security headers
+the matching tracker into the `<head>`. Use a `G-…` measurement ID for Google
+Analytics 4 or a `GTM-…` container ID for Google Tag Manager. Security headers
 (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, CSP) are
 on by default and can be tuned under `[security]`.

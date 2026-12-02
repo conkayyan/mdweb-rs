@@ -64,6 +64,7 @@ mdweb 自动生成 `/rss.xml`、`/sitemap.xml`，并在 `<head>` 中放置
 ## 统计与安全
 
 在 `[analytics.google]` 或 `[analytics.baidu]` 下设置 `id` 即可向
-`<head>` 注入对应的统计脚本。安全响应头（`X-Content-Type-Options`、
+`<head>` 注入对应的统计脚本。Google Analytics 4 使用 `G-…` 衡量 ID，
+Google Tag Manager 使用 `GTM-…` 容器 ID。安全响应头（`X-Content-Type-Options`、
 `X-Frame-Options`、`Referrer-Policy`、CSP）默认开启，可在 `[security]`
 下调整。

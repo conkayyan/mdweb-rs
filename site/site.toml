@@ -129,7 +129,7 @@ pages        = "pages"         # pages container:      content/pages/... → /pa
 # Analytics — leave commented out (or `id = ""`) to disable. When `id` is
 # non-empty, the matching tracker JS is auto-injected into the page <head>
 # before any content from `template/<theme>/layout/inject.html`. Currently
-# supported providers: `google` (gtag.js) and `baidu` (Baidu Tongji).
+# supported providers: `google` (G-… for GA4, GTM-… for Tag Manager) and `baidu` (Baidu Tongji).
 #
 # [analytics.google]
 # id = "G-XXXXXXXXXX"

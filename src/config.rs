@@ -216,7 +216,7 @@ pub struct Config {
 /// Each provider is independently optional; setting `id` enables its snippet.
 #[derive(Debug, Clone, Default)]
 pub struct AnalyticsConfig {
-    /// Google Analytics 4 (`gtag.js`) — measurement id like `G-XXXXXXX`.
+    /// Google Analytics 4 measurement ID or Google Tag Manager container ID.
     pub google: Option<AnalyticsProvider>,
     /// Baidu Tongji — site id like the long hash from the bm.supported panel.
     pub baidu: Option<AnalyticsProvider>,
@@ -318,9 +318,21 @@ impl AnalyticsConfig {
     }
 }
 
-/// Google Analytics 4 snippet. `id` is the measurement id (e.g. `G-XXXXXXX`).
-/// The async-loaded `gtag.js` pattern is Google's current recommendation.
+/// Load GTM for container IDs and preserve the gtag.js path for other IDs.
 fn google_snippet(id: &str) -> String {
+    if id.starts_with("GTM-") {
+        let id = html_attr_escape(id);
+        return format!(
+            r#"<!-- Google Tag Manager (mdweb) -->
+<script>
+  window.dataLayer = window.dataLayer || [];
+  window.dataLayer.push({{'gtm.start': Date.now(), event: 'gtm.js'}});
+</script>
+<script async src="https://www.googletagmanager.com/gtm.js?id={id}"></script>
+"#
+        );
+    }
+
     // The id is interpolated into an HTML attribute (`src=...?id=`) *and* a
     // JS string literal that the browser will parse as JS. We escape for the
     // HTML attribute (so `</script>` can't close the tag) and for a JS string

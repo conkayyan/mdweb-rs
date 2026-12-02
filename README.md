@@ -30,8 +30,8 @@ press Ctrl-C to stop
   `footer`, `side` and `inject` fragments; the `inject` slot is the natural
   place for analytics / statistics JS.
 - **Built-in analytics** — set an `[analytics.google]` or `[analytics.baidu]`
-  block in `site.toml` with a non-empty `id` to auto-inject Google Analytics
-  (`gtag.js`) or Baidu Tongji into the page `<head>` — no template edits
+  block in `site.toml` with a non-empty `id` to auto-inject Google Analytics 4,
+  Google Tag Manager, or Baidu Tongji into the page `<head>` — no template edits
   required.
 - **Configurable metadata** — global site config via `site.toml`; per-article
   metadata via frontmatter. Templates + parameters make it easy to customise.
@@ -426,7 +426,7 @@ show_tag_cloud = true
 # enabled provider's tracker JS is auto-injected into the page <head>
 # before any HTML from `template/<theme>/layout/inject.html`.
 #
-# [analytics.google]            # Google Analytics 4 (gtag.js)
+# [analytics.google]            # G-… → Google Analytics 4 / GTM-… → Google Tag Manager
 # id = "G-XXXXXXXXXX"
 #
 # [analytics.baidu]             # Baidu Tongji (百度统计)
