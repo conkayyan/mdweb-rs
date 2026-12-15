@@ -620,7 +620,7 @@ aliases = ["about-us", "contact"]
 `/about-us/`）访问，其 `zh` 变体则通过 `/zh/about-us/` 与 `/zh/contact/` 访问。
 原有的 slug 路径（`/pages/about/`）仍然可用，保持向后兼容。
 
-### 搜索引擎发现
+### 搜索引擎发现（0.4.2 起）
 
 全站站点地图包含每种已配置语言的首页、分类以及已发布文档的规范地址。
 将 `base_url` 设为公开站点地址，例如 `https://example.org`。

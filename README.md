@@ -668,7 +668,7 @@ serves `content/pages/about.md` at both `/about-us/` and `/contact/` (canonical
 `/about-us/`), and its `zh` variant at `/zh/about-us/` and `/zh/contact/`. The
 original slug path (`/pages/about/`) keeps working for backward compatibility.
 
-### Search engine discovery
+### Search engine discovery (since 0.4.2)
 
 The site-wide sitemap includes every configured language's homepage and the
 canonical URLs of categories and published documents. Set `base_url` to the
