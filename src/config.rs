@@ -153,6 +153,8 @@ pub struct Config {
     /// falling back to the site title when unset.
     pub site_name: String,
     pub base_url: String,
+    /// Redirect alternate home and document paths to the published URL.
+    pub canonical_redirects: bool,
     pub author: String,
     pub language: String,
     pub languages: Vec<String>,
@@ -423,6 +425,7 @@ impl Default for Config {
             title: "My Site".into(),
             site_name: String::new(),
             base_url: String::new(),
+            canonical_redirects: false,
             author: "Unknown".into(),
             language: "en".into(),
             languages: Vec::new(),
@@ -522,6 +525,9 @@ impl Config {
         }
         if let Some(s) = get_str("base_url") {
             cfg.base_url = s;
+        }
+        if let Some(b) = m.get("canonical_redirects").and_then(|v| v.as_bool()) {
+            cfg.canonical_redirects = b;
         }
         if let Some(s) = get_str("author") {
             cfg.author = s;

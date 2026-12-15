@@ -312,7 +312,6 @@ fn rfc822_from_iso(iso: &str) -> String {
 pub fn sitemap_xml(site: &Site) -> String {
     let base = site.config.base_url.trim_end_matches('/').to_string();
     let mut urls: Vec<(String, Option<String>)> = Vec::new();
-    urls.push((site.config.lang_prefix(&site.default_lang), None));
 
     fn walk_cat(cats: &[Category], lang: &str, out: &mut Vec<(String, Option<String>)>) {
         for c in cats {
@@ -326,6 +325,7 @@ pub fn sitemap_xml(site: &Site) -> String {
     }
 
     for lang in &site.languages {
+        urls.push((site.config.lang_prefix(lang), None));
         walk_cat(&site.tree, lang, &mut urls);
     }
 

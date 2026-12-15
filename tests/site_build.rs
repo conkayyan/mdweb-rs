@@ -257,6 +257,24 @@ base_url = "http://example.com""#,
 }
 
 #[test]
+fn create_includes_editable_robots_file_at_site_root() {
+    let dir = tempdir("create");
+    let site = dir.join("site");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_mdweb"))
+        .arg("create")
+        .arg(&site)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(site.join("site.toml").is_file());
+    assert_eq!(
+        std::fs::read_to_string(site.join("robots.txt")).unwrap(),
+        include_str!("../site/robots.txt")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn sitemap_lists_home_categories_and_articles() {
     let dir = tempdir("sitemap");
     write(
@@ -285,10 +303,10 @@ languages = ["en", "zh"]"#,
     let xml = mdweb::feed::sitemap_xml(&site);
     assert!(xml.starts_with("<?xml"));
     assert!(xml.contains("<urlset"));
-    assert!(xml.contains("http://example.com/"), "home URL");
+    assert!(xml.contains("<loc>http://example.com/</loc>"), "home URL");
     assert!(
-        xml.contains("http://example.com/zh/"),
-        "default language prefix should be reachable at /zh/"
+        xml.contains("<loc>http://example.com/zh/</loc>"),
+        "include the translated homepage, not just its articles"
     );
     assert!(
         xml.contains("http://example.com/posts/hello/"),

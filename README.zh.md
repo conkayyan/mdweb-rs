@@ -210,6 +210,7 @@ mdweb new post tips/shortcuts ./my-blog
 ```
 my-blog/
 ├── site.toml              # 全局站点配置（TOML）
+├── robots.txt             # 通过 /robots.txt 提供的爬虫规则
 ├── samples/               # 带注释的 page / post 参考样例
 │   ├── page.md            # `mdweb new page` 的素材
 │   └── post.md            # `mdweb new post` 的素材
@@ -618,6 +619,24 @@ aliases = ["about-us", "contact"]
 `content/pages/about.md` 会同时通过 `/about-us/` 与 `/contact/`（规范 URL 为
 `/about-us/`）访问，其 `zh` 变体则通过 `/zh/about-us/` 与 `/zh/contact/` 访问。
 原有的 slug 路径（`/pages/about/`）仍然可用，保持向后兼容。
+
+### 搜索引擎发现
+
+全站站点地图包含每种已配置语言的首页、分类以及已发布文档的规范地址。
+将 `base_url` 设为公开站点地址，例如 `https://example.org`。
+
+`mdweb create ./site` 会在 `site.toml` 旁生成可编辑的 `site/robots.txt`。
+运行 `mdweb run ./site` 后，每次访问 `/robots.txt` 都会自动读取该文件并原样返回纯文本。
+初始文件允许所有爬虫访问。发布前请将注释中的站点地图示例替换为正式地址并取消注释。
+修改文件无需重启服务。
+
+如果没有该文件，mdweb 默认允许所有爬虫抓取，并使用 `base_url` 和 `routes.sitemap`
+生成站点地图的绝对地址。没有 HTTP(S) 基础地址时省略站点地图声明。
+
+在 `site.toml` 顶层设置 `canonical_redirects = true` 后，首页和文档的非规范
+路径会通过 301 跳转到正式路径。适用情况包括缺少尾斜杠、多余的默认语言前缀、
+次要别名及已有别名的文档原始路径。跳转保持同源并保留查询参数。默认值为
+`false`，现有站点仍可直接访问这些路径。
 
 ## 主题
 

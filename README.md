@@ -223,6 +223,7 @@ Notes:
 ```
 my-blog/
 ├── site.toml              # global site configuration (TOML)
+├── robots.txt             # crawler rules served at /robots.txt
 ├── samples/               # commented reference samples for page / post
 │   ├── page.md            # source for `mdweb new page`
 │   └── post.md            # source for `mdweb new post`
@@ -666,6 +667,29 @@ aliases = ["about-us", "contact"]
 serves `content/pages/about.md` at both `/about-us/` and `/contact/` (canonical
 `/about-us/`), and its `zh` variant at `/zh/about-us/` and `/zh/contact/`. The
 original slug path (`/pages/about/`) keeps working for backward compatibility.
+
+### Search engine discovery
+
+The site-wide sitemap includes every configured language's homepage and the
+canonical URLs of categories and published documents. Set `base_url` to the
+public origin, for example `https://example.org`.
+
+`mdweb create ./site` writes an editable `site/robots.txt` beside `site.toml`.
+`mdweb run ./site` reads it on each request to `/robots.txt` and serves it
+unchanged as plain text. The starter file allows all crawlers. Replace the
+commented sitemap example with your public URL before publishing. No restart
+is needed when editing this file.
+
+If the site has no file, mdweb allows all crawlers and advertises the absolute
+sitemap URL using `base_url` and `routes.sitemap`. Without an HTTP(S) base URL,
+the sitemap line is omitted.
+
+Set `canonical_redirects = true` at the top level of `site.toml` to send a
+301 redirect from noncanonical home and document paths to the published path.
+This includes missing trailing slashes, redundant default language prefixes,
+secondary aliases and the original slug of an aliased document. Redirects
+stay on the same origin and preserve the query string. The default is `false`
+to keep existing sites serving those URLs directly.
 
 ## Themes
 
